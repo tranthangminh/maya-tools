@@ -1,0 +1,171 @@
+//UV Max Power - Texel tab: the live rows (texel of the selection as it lies), Select in Range,
+//the heatmap (colours by texel, materials swapped like the UV Checker: UVChecker.mel).
+//The numbers: Texel/Texel_Measure.py. Part of the library (procedures, plus a run-alone line at the
+//end), sourced by UVMaxPowerLib.mel.
+
+//"map, base" for the Python calls
+global proc string UVMP_TexelArgs()
+{
+    return (UVMP_MapSize() + ", " + UVMP_TexelBase());
+}
+
+//---------------------------------------------------------------- live rows
+//Measure now. $quick (updates on selection): big selections wait for Measure.
+global proc UVMP_TexelMeasure(int $quick)
+{
+    if (!`columnLayout -exists UVMP_TexelCL`) return;
+    string $msg = UVMP_Python("texel_live(" + UVMP_TexelArgs() + ", quick=" + ($quick ? "True" : "False") + ")");
+    if ($msg == "")
+    {
+        if (!$quick) warning "UV Max Power: Measure failed, see Script Editor.";
+        $msg = "Note\tMeasure failed";
+    }
+    UVMP_ShowRows("UVMP_TexelCL", $msg);
+}
+
+//Update on selection is on and the rows can be seen (tab Texel, frame Live Texel open)
+global proc int UVMP_TexelOn()
+{
+    return (UVMP_OptInt("TexelLive", 1) && UVMP_TabIs("Texel") && UVMP_FrameOpen("Frame_texLive") && UVMP_PanelSeen());
+}
+
+//Measure once Maya is idle, when UVMP_TexelOn (many selection changes in a row give one measure)
+global proc UVMP_TexelLater()
+{
+    global int $gUVMP_TexelPending;
+    if ($gUVMP_TexelPending || !UVMP_TexelOn()) return;
+    $gUVMP_TexelPending = 1;
+    evalDeferred -lowestPriority "UVMP_TexelRun()";
+}
+
+global proc UVMP_TexelRun()
+{
+    global int $gUVMP_TexelPending;
+    $gUVMP_TexelPending = 0;
+    if (UVMP_TexelOn()) UVMP_TexelMeasure(1);       //the tab may have been left since
+}
+
+//After the tab changed UVs (Set, Scale, Ratio Scale): the heatmap and the rows follow
+global proc UVMP_TexelAfter()
+{
+    if (size(MAXUVC_HeatGroups())) UVMP_TexelHeat(1);
+    if (UVMP_TexelOn()) UVMP_TexelMeasure(1);
+}
+
+//---------------------------------------------------------------- check
+//The 13 colours of the heatmap (MAXUVC_HeatHex) as a legend: a row of colour cells, under each one
+//the percent of Base in its middle (90 = 85-95%) in a small font. Equal columns that follow the
+//panel's width (UVMP_Row); the numbers never widen it (UVMP_OneLine).
+global proc UVMP_TexelLegend(string $ann)
+{
+    int $n = MAXUVC_HeatBands();
+    string $form = `formLayout UVMP_TexelLegendFL`;
+    for ($b = 0; $b < $n; $b++)
+    {
+        float $c[] = MAXUVC_HeatColor($b);
+        text -l "" -h 12 -bgc $c[0] $c[1] $c[2] -ann $ann;
+    }
+    string $numbers[];
+    for ($b = 0; $b < $n; $b++)
+    {
+        string $mid = ($b == 0) ? "<5" : (($b == $n - 1) ? "115+" : ($b * 10 + ""));
+        $numbers[$b] = `text -l $mid -al "center" -h 14 -font "smallPlainLabelFont" -ann $ann`;
+    }
+    setParent ..;
+    UVMP_Row($form, $n);
+    UVMP_OneLine($numbers);
+}
+
+//Range: from / to percent of Base (remembered)
+global proc int UVMP_TexelRangeValue(int $high)
+{
+    string $field = $high ? "UVMP_TexelHiIF" : "UVMP_TexelLoIF";
+    if (`intField -exists $field`) return `intField -q -v $field`;
+    return UVMP_OptInt($high ? "TexelHi" : "TexelLo", $high ? 80 : 0);
+}
+
+global proc UVMP_TexelRangeChanged()
+{
+    optionVar -iv UVMP_TexelLo (UVMP_TexelRangeValue(0));
+    optionVar -iv UVMP_TexelHi (UVMP_TexelRangeValue(1));
+}
+
+//Select the shells of the selection (nothing selected: the scene) whose texel is in the Range
+global proc UVMP_TexelSelectRange()
+{
+    string $r = UVMP_Python("texel_select_range(" + UVMP_TexelArgs() + ", " + UVMP_TexelRangeValue(0)
+        + ", " + UVMP_TexelRangeValue(1) + ")");
+    if ($r == "")
+    {
+        UVMP_Status("Error: Select in Range failed, see Script Editor.");
+        return;
+    }
+    string $lines[];
+    tokenize $r "\n" $lines;
+    if (size($lines) > 1)
+    {
+        string $comps[];
+        tokenize $lines[1] " " $comps;
+        UVMP_SelectAs($comps);
+    }
+    UVMP_Status($lines[0]);
+}
+
+//Heatmap: the faces coloured by the texel of their shell. $refresh 0: the selected meshes (nothing
+//selected: every mesh of the scene); 1: the meshes that show it already (after UVs changed).
+global proc UVMP_TexelHeat(int $refresh)
+{
+    string $meshes = "None";
+    if ($refresh)
+    {
+        string $shapes[] = MAXUVC_HeatMeshes();
+        if (!size($shapes)) return;
+        $meshes = UVMP_PyList($shapes);
+    }
+    string $r = UVMP_Python("texel_heat(" + UVMP_TexelArgs() + ", " + $meshes + ")");
+    if ($r == "")
+    {
+        UVMP_Status("Error: Heatmap failed, see Script Editor.");
+        return;
+    }
+    string $lines[];
+    tokenize $r "\n" $lines;
+    if (size($lines) < 2)
+    {
+        UVMP_Status($lines[0]);
+        return;
+    }
+    string $work[];
+    for ($i = 1; $i < size($lines); $i++) $work[size($work)] = $lines[$i];
+    undoInfo -openChunk -chunkName "Texel Heatmap";
+    int $failed = catch(MAXUVC_HeatWork($work));
+    undoInfo -closeChunk;
+    MAXUVC_ShowTextures();
+    if ($failed) UVMP_Status("Error: not every face got its colour, see Script Editor.");
+    else if (!$refresh) UVMP_Status($lines[0]);
+}
+
+global proc UVMP_TexelHeatHide()
+{
+    if (!size(MAXUVC_HeatGroups()))
+    {
+        UVMP_Status("No heatmap in this scene.");
+        return;
+    }
+    undoInfo -openChunk -chunkName "Delete Texel Heatmap";
+    string $lost[];
+    int $failed = catch($lost = MAXUVC_HeatRemoveWork());
+    undoInfo -closeChunk;
+    string $left[] = MAXUVC_HeatMeshes();
+    if ($failed || size($left))
+        UVMP_Status("Error: the heatmap was not deleted everywhere, see Script Editor." + (size($left) ? (" Left on: " + stringArrayToString($left, ", ")) : ""));
+    else if (size($lost))
+        warning ("UV Max Power: Heatmap deleted. The old material is not known any more (its link is gone), lambert1 now on: " + stringArrayToString($lost, ", "));
+    else UVMP_Status("Heatmap deleted: the old materials are back, no heatmap node left.");
+}
+
+//Run on its own (pasted in the Script Editor, or sourced alone): load the whole tool and open it.
+//Skipped while UVMaxPowerLib.mel loads the parts ($gUVMP_Loading = 1). The path is written
+//here, not through UVMP_Dir(): the library (and its helper) may not be loaded yet.
+global int $gUVMP_Loading;
+if (!$gUVMP_Loading) eval("source \"" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/UVMaxPower/UVMaxPowerLib.mel\"");

@@ -1,0 +1,512 @@
+//UV Max Power - the dockable panel (workspaceControl UVMaxPowerWS): looks shared by the tabs, the
+//tab layout, opening it. The panel's uiScript sources UVMaxPowerLib.mel.
+//Part of the library (procedures, plus a run-alone line at the end), sourced by UVMaxPowerLib.mel.
+
+//---------------------------------------------------------------- UI
+//Theme colors and MAX widgets from MAX Collections when they are installed (looks only), else the same colors
+global proc UVMP_LoadLooks()
+{
+    string $base = `internalVar -uad` + "scripts/MayaTools/MAX_Collections/";
+    if (!`exists MAX_ThemeInitCMD` && `filetest -f ($base + "MAX_Collections_Theme.mel")`)
+        catchQuiet(eval("source \"" + $base + "MAX_Collections_Theme.mel\""));
+    if (`exists MAX_ThemeInitCMD`) MAX_ThemeInitCMD();
+    if (!`exists maxFormLayout` && `filetest -f ($base + "MAX_Collections_Widgets.mel")`)
+        catchQuiet(eval("source \"" + $base + "MAX_Collections_Widgets.mel\""));
+    global float $gMAX_headerUV[], $gMAX_cGreen[], $gMAX_repeatLast[], $gMAX_cActive[];
+    if (size($gMAX_headerUV) < 3) $gMAX_headerUV = {0.294, 0.355, 0.326};
+    if (size($gMAX_cGreen) < 3) $gMAX_cGreen = {0.373, 0.678, 0.533};
+    if (size($gMAX_repeatLast) < 3) $gMAX_repeatLast = {0.314, 0.314, 0.314};
+    if (size($gMAX_cActive) < 3) $gMAX_cActive = {0.322, 0.522, 0.651};       //#5285a6 active (selected) state
+}
+
+//Equal columns: MAX widgets when they are there, else attached here
+global proc UVMP_Row(string $form, int $columns)
+{
+    if (`exists maxFormLayout`)
+    {
+        catch(maxFormLayout($form, "-columns " + $columns));
+        return;
+    }
+    string $kids[] = `formLayout -q -childArray $form`;
+    for ($i = 0; $i < size($kids); $i++)
+    {
+        int $col = $i % $columns;
+        formLayout -e -ap $kids[$i] "left" ($col ? 1 : 0) ($col * 100 / $columns)
+            -ap $kids[$i] "right" 0 (($col + 1) * 100 / $columns) $form;
+        if ($i < $columns) formLayout -e -af $kids[$i] "top" 0 $form;
+        else formLayout -e -ac $kids[$i] "top" 1 $kids[$i - $columns] $form;
+    }
+}
+
+global proc UVMP_Header(string $frame)
+{
+    global float $gMAX_headerUV[];
+    if (size($gMAX_headerUV) >= 3) frameLayout -e -bgc $gMAX_headerUV[0] $gMAX_headerUV[1] $gMAX_headerUV[2] $frame;
+}
+
+//Collapsable frame with the tab's header colour; open / closed is remembered (optionVar UVMP_<key>)
+global proc string UVMP_Frame(string $title, string $key)
+{
+    string $var = "UVMP_" + $key;
+    int $closed = UVMP_OptInt($key, 0);
+    string $frame = `frameLayout -l $title -mw 4 -mh 4 -cll 1 -cl $closed
+        -cc ("optionVar -iv " + $var + " 1") -ec ("optionVar -iv " + $var + " 0; evalDeferred -lowestPriority \"UVMP_ShowNow\"")`;
+    UVMP_Header($frame);
+    return $frame;
+}
+
+//---------------------------------------------------------------- live work: only what is on AND seen
+//Everything the panel does by itself (selection changed, Undo / Redo) asks one of these first, so
+//what is off, on another tab, in a closed frame or behind another panel costs nothing:
+//  UVMP_FollowOn (GroupPin_SelectFollow.mel): the two boxes at the top / Lock pins
+//  UVMP_RowsOn, UVMP_GroupsSeen (GroupPin): the Groups / Pins lists      UVMP_KeepSeen (Unwrap)
+//  UVMP_TexelOn (Texel)   UVMP_InfoOn (Layout)   UVMP_CleanOn (Check)
+//What was skipped is caught up by UVMP_ShowNow when its tab, frame or the panel is opened.
+global proc int UVMP_FrameOpen(string $key)
+{
+    return !UVMP_OptInt($key, 0);
+}
+
+//0 while the panel is a tab behind another panel, or folded (Maya's Attribute Editor waits the same way)
+global proc int UVMP_PanelSeen()
+{
+    if (!`workspaceControl -exists UVMaxPowerWS`) return 1;
+    return (`workspaceControl -q -raise UVMaxPowerWS` && !`workspaceControl -q -collapse UVMaxPowerWS`);
+}
+
+//Bring what can be seen now up to date (a tab or frame opened, the panel shown, Undo / Redo)
+global proc UVMP_ShowNow()
+{
+    if (!UVMP_HasList("group")) return;
+    if (UVMP_GroupsSeen()) UVMP_GroupsNow();
+    if (UVMP_KeepSeen()) UVMP_KeepNow();
+    UVMP_SyncSelection(0);
+    UVMP_InfoLater();
+    UVMP_TexelLater();
+    UVMP_CleanLater();
+}
+
+//The panel came to the front again (visibleChangeCommand of the workspaceControl)
+global proc UVMP_PanelShown()
+{
+    if (UVMP_HasList("group") && UVMP_PanelSeen()) UVMP_ShowNow();
+}
+
+//Once, when the panel is built and Maya is idle (its uiScript is still running in UVMP_UI)
+global proc UVMP_PanelReady()
+{
+    if (`workspaceControl -exists UVMaxPowerWS`)
+        workspaceControl -e -visibleChangeCommand "if (exists(\"UVMP_PanelShown\")) evalDeferred -lowestPriority \"UVMP_PanelShown\";" UVMaxPowerWS;
+    UVMP_ShowNow();
+}
+
+//Repeat-last look of MAX Collections on a button: #505050, and the corner icon when MAX widgets are there
+global proc UVMP_RepeatLook(string $button)
+{
+    global float $gMAX_repeatLast[];
+    if (`exists maxButton`) catch(maxButton($button, "-repeatCorner 1 -cornerIcon MAX_Collections/UVMaxPower/icons/repeat-last.png"));
+    if (size($gMAX_repeatLast) >= 3) button -e -bgc $gMAX_repeatLast[0] $gMAX_repeatLast[1] $gMAX_repeatLast[2] $button;
+}
+
+//The same look on an iconTextButton (-rpt 1)
+global proc UVMP_RepeatLookIcon(string $button)
+{
+    global float $gMAX_repeatLast[];
+    if (`exists maxIconTextButton`) catch(maxIconTextButton($button, "-repeatCorner 1 -bgColor repeatLast -cornerIcon MAX_Collections/UVMaxPower/icons/repeat-last.png"));
+    else if (size($gMAX_repeatLast) >= 3) iconTextButton -e -bgc $gMAX_repeatLast[0] $gMAX_repeatLast[1] $gMAX_repeatLast[2] $button;
+}
+
+//Icon + text on an iconTextButton: $icon is one of Maya's icons (e.g. "polySoftEdge.png") or a file.
+//An icon this Maya does not have (older versions): the button keeps its text only.
+global proc UVMP_ButtonIcon(string $button, string $icon)
+{
+    if ($icon == "") return;
+    if (!`filetest -f $icon` && !size(`resourceManager -nameFilter $icon`)) return;
+    iconTextButton -e -style "iconAndTextHorizontal" -i $icon $button;
+}
+
+//Two of Maya's icons on the diagonal ($first top left, $second bottom right) as one icon file in
+//Maya's temp folder (UVMaxPower_Core.icon_pair). "" when one is missing.
+global proc string UVMP_IconPair(string $name, string $first, string $second)
+{
+    string $path = `internalVar -userTmpDir` + "UVMP_" + $name + ".png";
+    return UVMP_Python("icon_pair('" + $first + "', '" + $second + "', r'" + $path + "')");
+}
+
+//Option row like BakeSet Name of MAX Collections: label on its own (left), the control fills the
+//middle, unit at the end. Every row has the same columns, so the controls line up.
+//  UVMP_RowStart("Shell padding", $ann); intField ...; UVMP_RowEnd("px");
+global proc UVMP_RowStart(string $label, string $ann)
+{
+    rowLayout -nc 3 -adj 2 -cw 1 92 -cw 3 52 -cat 1 "left" 2 -cat 3 "left" 4;
+    if ($label != "") text -l $label -al "left" -ann $ann;
+}
+
+//Row with a small number field (fixed width, not stretched): label, field, unit right after it.
+//  UVMP_FieldRow("Shell padding", $ann); intField -w 50 ...; UVMP_RowEnd("px");
+global proc UVMP_FieldRow(string $label, string $ann)
+{
+    rowLayout -nc 3 -adj 3 -cw 1 92 -cw 2 50 -cat 1 "left" 2 -cat 3 "left" 4;
+    text -l $label -al "left" -ann $ann;
+}
+
+global proc UVMP_RowEnd(string $unit)
+{
+    text -l $unit -al "left";
+    setParent ..;
+}
+
+//Square info button (icons/info.svg) on the right of $main, which stretches. Call it inside $form
+//(a formLayout holding $main only). Used by Auto Unwrap and Straighten Locked.
+global proc string UVMP_InfoButton(string $form, string $main, int $size, string $ann, string $cmd)
+{
+    string $info = `iconTextButton -p $form -w $size -h $size -style "iconOnly"
+        -i (UVMP_Dir() + "icons/info.svg") -ann $ann -c $cmd`;
+    formLayout -e -af $main "left" 0 -af $main "top" 0 -ac $main "right" 2 $info
+        -af $info "right" 0 -af $info "top" 0 $form;
+    return $info;
+}
+
+//What an info button shows: the text in a small window (400 px wide, $height tall), OK closes it.
+//One window per name, always opened at that size (not a saved one).
+global proc UVMP_InfoWindow(string $win, string $title, string $text, int $height)
+{
+    if (`window -exists $win`) deleteUI $win;
+    if (`windowPref -exists $win`) windowPref -remove $win;
+    window -t $title -w 400 -h $height -mnb 0 -mxb 0 -s 0 $win;
+    string $form = `formLayout`;
+        string $txt = `text -l $text -al "left" -ww 1`;
+        string $ok = `button -l "OK" -h 30 -c ("deleteUI " + $win)`;
+    setParent ..;
+    formLayout -e -af $txt "top" 10 -af $txt "left" 10 -af $txt "right" 10 -ac $txt "bottom" 10 $ok
+        -af $ok "left" 10 -af $ok "right" 10 -af $ok "bottom" 10 $form;
+    showWindow $win;
+}
+
+//MAX Collections' green (UV tools, OK) on a button, when its theme is loaded
+global proc UVMP_Green(string $button)
+{
+    global float $gMAX_cGreen[];
+    if (size($gMAX_cGreen) < 3) return;
+    //an iconTextButton too (a repeat button that stays green: after UVMP_RepeatLookIcon)
+    if (`iconTextButton -exists $button`) iconTextButton -e -bgc $gMAX_cGreen[0] $gMAX_cGreen[1] $gMAX_cGreen[2] $button;
+    else button -e -bgc $gMAX_cGreen[0] $gMAX_cGreen[1] $gMAX_cGreen[2] $button;
+}
+
+//The same green as '#rrggbb' for text (Qt rich text in a label); #5fad88 without the theme
+global proc string UVMP_GreenHex()
+{
+    global float $gMAX_cGreen[];
+    if (size($gMAX_cGreen) < 3) return "#5fad88";
+    string $hex = "#";
+    string $digits = "0123456789abcdef";
+    for ($i = 0; $i < 3; $i++)
+    {
+        int $v = (int)($gMAX_cGreen[$i] * 255.0 + 0.5);
+        if ($v > 255) $v = 255;
+        $hex += `substring $digits ($v / 16 + 1) ($v / 16 + 1)` + `substring $digits ($v % 16 + 1) ($v % 16 + 1)`;
+    }
+    return $hex;
+}
+
+//Taller tabs (24 px like MAX Collections). The tab bar exists only once the panel is shown, so
+//this runs again when Maya is idle if it was not there yet.
+global proc UVMP_TabHeight(string $tabs, int $again)
+{
+    if (!`tabLayout -exists $tabs`) return;
+    string $done = UVMP_Python("tab_height('" + `tabLayout -q -fullPathName $tabs` + "', 24)");
+    if ($done != "1" && $again) evalDeferred -lowestPriority ("UVMP_TabHeight(\"" + $tabs + "\", 0)");
+}
+
+//The tabs in panel order. Code asks for a tab by its name (UVMP_TabIs), never by its number, so
+//the order can change here only (UVMP_UI builds them in this order).
+global proc string[] UVMP_TabNames()
+{
+    return {"Unwrap", "Texel", "Group", "Layout", "Check"};     //"Group & Pin" before 15/12
+}
+
+//Name of the tab open now ("" without the panel)
+global proc string UVMP_TabNow()
+{
+    if (!`tabLayout -exists UVMP_Tabs`) return "";
+    string $names[] = UVMP_TabNames();
+    int $i = `tabLayout -q -selectTabIndex UVMP_Tabs`;
+    return ($i >= 1 && $i <= size($names)) ? $names[$i - 1] : "";
+}
+
+global proc int UVMP_TabIs(string $name)
+{
+    return (UVMP_TabNow() == $name);
+}
+
+//Open the tab of that name (remembered for the next time, optionVar UVMP_TabName)
+global proc UVMP_ShowTab(string $name)
+{
+    string $names[] = UVMP_TabNames();
+    for ($i = 0; $i < size($names); $i++)
+        if ($names[$i] == $name && `tabLayout -exists UVMP_Tabs`) tabLayout -e -selectTabIndex ($i + 1) UVMP_Tabs;
+}
+
+//The tab to open: its name (optionVar UVMP_TabName); older versions kept its number (UVMP_Tab,
+//order Unwrap / Group & Pin / Layout / Texel). The tab Group was named "Group & Pin" before 15/12.
+global proc string UVMP_SavedTab()
+{
+    if (`optionVar -exists UVMP_TabName`)
+    {
+        string $name = `optionVar -q UVMP_TabName`;
+        return ($name == "Group & Pin") ? "Group" : $name;
+    }
+    string $old[] = {"Unwrap", "Group", "Layout", "Texel"};
+    int $n = UVMP_OptInt("Tab", 1);
+    return ($n >= 1 && $n <= 4) ? $old[$n - 1] : "Unwrap";
+}
+
+global proc UVMP_TabChanged()
+{
+    if (`tabLayout -exists UVMP_Tabs`) optionVar -sv UVMP_TabName (UVMP_TabNow());
+    UVMP_ListsOld();         //counts can change by cutting / sewing UVs: recount on a tab switch
+    UVMP_ShowNow();          //only what this tab shows
+    UVMP_TopBoxesEnable();
+}
+
+//The two "Select + move whole ..." boxes do nothing on the Unwrap tab (picking follows no group
+//there): greyed out on it, back on any other tab. Their values stay as they are.
+global proc UVMP_TopBoxesEnable()
+{
+    int $on = !UVMP_TabIs("Unwrap");
+    if (`checkBox -exists UVMP_AutoSelectCB`) checkBox -e -en $on UVMP_AutoSelectCB;
+    if (`checkBox -exists UVMP_AutoStackCB`) checkBox -e -en $on UVMP_AutoStackCB;
+}
+
+//---------------------------------------------------------------- map size / padding
+//ONE place for every tab: the row at the top of the panel (Map size, Shell padding, Tile padding).
+//Layout, Selection Info and the Texel tab read them only through these procs.
+global proc int[] UVMP_MapSizes()
+{
+    return {512, 1024, 2048, 4096, 8192};
+}
+
+//The menu's size nearest to $map (an old typed value such as 1000 -> 1024)
+global proc int UVMP_NearestMapSize(int $map)
+{
+    int $sizes[] = UVMP_MapSizes();
+    int $best = 2048;
+    for ($s in $sizes)
+        if (abs($map - $s) < abs($map - $best)) $best = $s;
+    return $best;
+}
+
+//Saved map size: optionVar MAX_MapSize (pixels; the Texel tab and MAX Collections used it), else
+//the old Layout menu (optionVar UVMP_MapSize = menu index), else 2048
+global proc int UVMP_SavedMapSize()
+{
+    int $sizes[] = UVMP_MapSizes();
+    int $map = 2048;
+    if (`optionVar -exists MAX_MapSize`) $map = `optionVar -q MAX_MapSize`;
+    else if (`optionVar -exists UVMP_MapSize`)
+    {
+        int $i = `optionVar -q UVMP_MapSize`;
+        if ($i >= 1 && $i <= size($sizes)) $map = $sizes[$i - 1];
+    }
+    return UVMP_NearestMapSize($map);
+}
+
+//Map size in pixels (the menu when the panel is open)
+global proc int UVMP_MapSize()
+{
+    if (!`optionMenu -exists UVMP_MapOM`) return UVMP_SavedMapSize();
+    //the item's number, not its text: a text to int cast prints a warning on every read
+    int $sizes[] = UVMP_MapSizes();
+    int $i = `optionMenu -q -sl UVMP_MapOM`;
+    return $sizes[$i - 1];
+}
+
+//Shell / tile padding for a map size: 1/256 and 1/512 of the map
+//(4096: 16 / 8, 2048: 8 / 4, 1024: 4 / 2, 512: 2 / 1)
+global proc int[] UVMP_MapPadding(int $map)
+{
+    int $pad = $map / 256;
+    int $mar = $map / 512;
+    if ($pad < 1) $pad = 1;
+    if ($mar < 1) $mar = 1;
+    int $result[] = {$pad, $mar};
+    return $result;
+}
+
+//Padding in pixels: $tile 0 = Shell padding, 1 = Tile padding
+global proc int UVMP_Padding(int $tile)
+{
+    string $field = $tile ? "UVMP_MarginIF" : "UVMP_PaddingIF";
+    if (`intField -exists $field`) return `intField -q -v $field`;
+    int $p[] = UVMP_MapPadding(UVMP_MapSize());
+    return UVMP_OptInt(($tile ? "Margin" : "Padding"), $p[$tile]);
+}
+
+//Map size changed: the paddings follow it (they can still be typed in afterwards), saved, the UV
+//Toolkit's texel fields and the measured rows follow
+global proc UVMP_MapChanged()
+{
+    int $p[] = UVMP_MapPadding(UVMP_MapSize());
+    intField -e -v $p[0] UVMP_PaddingIF;
+    intField -e -v $p[1] UVMP_MarginIF;
+    UVMP_MapSave();
+    UVMP_TxPushToolkit();
+}
+
+global proc UVMP_MapSave()
+{
+    optionVar -iv MAX_MapSize (UVMP_MapSize());
+    optionVar -iv UVMP_Padding (UVMP_Padding(0));
+    optionVar -iv UVMP_Margin (UVMP_Padding(1));
+    UVMP_MoveSnapFollow();      //Unwrap tab: the Move tool's step is the Shell padding
+    if (`exists MAXUVC_MayaFollow`) MAXUVC_MayaFollow();    //UV Checker > Maya Checker: size = map / padding
+    UVMP_InfoLater();
+    UVMP_TexelLater();
+}
+
+//The row under the selection options: three equal columns split by lines, each a title with its
+//setting right under it. One form of fixed height (titles 16 px, settings 24 px): no gap between.
+global proc UVMP_MapRow()
+{
+    string $annMap = "Texture size, for every tab (Layout, Selection Info, Texel). Changing it sets Shell / Tile padding to 1/256 and 1/512 of it.";
+    string $annPad = "Gap between two shells, pixels of the Map size (Layout, Selection Info)";
+    string $annMar = "Gap between the shells and the border of the 0-1 tile, pixels (Layout, Selection Info)";
+    int $map = UVMP_SavedMapSize();
+    int $p[] = UVMP_MapPadding($map);
+    string $form = `formLayout -h 42`;
+        string $t[], $v[];
+        $t[0] = `text -l "Map size" -al "left" -h 16 -fn "boldLabelFont" -ann $annMap`;
+        $t[1] = `text -l "Shell padding" -al "left" -h 16 -fn "boldLabelFont" -ann $annPad`;
+        $t[2] = `text -l "Tile padding" -al "left" -h 16 -fn "boldLabelFont" -ann $annMar`;
+        $v[0] = `optionMenu -h 24 -cc "UVMP_MapChanged" -ann $annMap UVMP_MapOM`;
+            int $sizes[] = UVMP_MapSizes();
+            for ($s in $sizes) menuItem -l ($s + "");
+        $v[1] = `rowLayout -nc 2 -h 24 -cw 1 44 -cw 2 20 -cat 2 "left" 3`;
+            intField -w 44 -min 0 -max 256 -v (UVMP_OptInt("Padding", $p[0])) -cc "UVMP_MapSave" -ann $annPad UVMP_PaddingIF;
+            text -l "px";
+        setParent ..;
+        $v[2] = `rowLayout -nc 2 -h 24 -cw 1 44 -cw 2 20 -cat 2 "left" 3`;
+            intField -w 44 -min 0 -max 256 -v (UVMP_OptInt("Margin", $p[1])) -cc "UVMP_MapSave" -ann $annMar UVMP_MarginIF;
+            text -l "px";
+        setParent ..;
+        string $line1 = `separator -hr 0 -style "in" -w 4`;
+        string $line2 = `separator -hr 0 -style "in" -w 4`;
+    setParent ..;
+    for ($i = 0; $i < 3; $i++)
+    {
+        int $l = $i * 100 / 3;          //0, 33, 66: the lines sit on 33 and 66
+        int $r = ($i + 1) * 100 / 3;
+        if ($i == 2) $r = 100;
+        formLayout -e -af $t[$i] "top" 0 -ap $t[$i] "left" ($i ? 6 : 0) $l -ap $t[$i] "right" 2 $r
+            -ac $v[$i] "top" 2 $t[$i] -ap $v[$i] "left" ($i ? 6 : 0) $l -ap $v[$i] "right" 2 $r $form;
+    }
+    formLayout -e -af $line1 "top" 0 -af $line1 "bottom" 0 -ap $line1 "left" -2 33
+        -af $line2 "top" 0 -af $line2 "bottom" 0 -ap $line2 "left" -2 66 $form;
+    optionMenu -e -v ($map + "") UVMP_MapOM;
+}
+
+global proc UVMP_UI()
+{
+    UVMP_LoadLooks();
+    //the old check box "Overlapping shells move as one block" is the second one below now
+    if (`optionVar -exists UVMP_Auto`)
+    {
+        if (!`optionVar -q UVMP_Auto`) optionVar -iv UVMP_AutoSelectStack 0;
+        optionVar -remove UVMP_Auto;
+    }
+    //Responsive like MAX Collections: a form fills the panel; the tabs are scrollable with
+    //-cr 1 (each page as wide as the panel, -mcw = narrowest before a horizontal scroll bar);
+    //the website line at the bottom.
+    string $form = `formLayout UVMP_MainForm`;
+    //what moves as one block, for every tab and command (UVMP_BlockArgs)
+    columnLayout -adj 1 -rowSpacing 2 UVMP_TopCL;
+        UVMP_MapRow();          //Map size / Shell padding / Tile padding for every tab
+        separator -h 8 -style "in";
+        string $annKey = "\nThe hotkey below turns both boxes off, and back on as they were.";
+        checkBox -l "Select + move whole Group / Pin" -v (UVMP_OptInt("AutoSelect", 1)) -cc "UVMP_FollowChanged"
+            -ann ("On: picking one whole UV shell of a group / pin (UV Shell mode, or all its UVs / faces, as a double click does) picks all its shells, unpicking one unpicks them all; a few UVs or faces, vertices and edges stay as picked; Layout, Fit into Free Space and Unstack move the group as one block (Snap and Align: only the selected shells, each on its own). Off: every shell on its own, the rows of the lists do not follow the selection." + $annKey)
+            UVMP_AutoSelectCB;
+        checkBox -l "Select + move whole Auto Group Overlapping" -v (UVMP_OptInt("AutoSelectStack", 1)) -cc "UVMP_FollowChanged"
+            -ann ("On: shells laid on each other ON PURPOSE are one block: the same shape stacked (like Stack Similar, mirror copies too), or a shell lying wholly inside a bigger one (on it or in its hole). Picking one whole (UV Shell mode, or all its UVs / faces) picks them all (also across meshes shown in the UV Editor); Layout and Fit into Free Space move them together. A shell that only partly overlaps another is not joined: Layout / Unstack take it apart, the Check tab reports it. Off: every shell on its own." + $annKey)
+            UVMP_AutoStackCB;
+        UVMP_HotkeyRow();       //Toggle Select + Move: <key>  [Change]
+    setParent ..;
+    tabLayout -scr 1 -cr 1 -mcw 290 -sc "UVMP_TabChanged" UVMP_Tabs;
+
+        //in the order of UVMP_TabNames
+        //---- Unwrap (Unwrap/Unwrap_Tab.mel)
+        UVMP_UnwrapTab();
+
+        //---- Texel (Texel/Texel_Tab.mel)
+        UVMP_TexelTab();
+
+        //---- Group (GroupPin/GroupPin_Tab.mel)
+        UVMP_GroupPinTab();
+
+        //---- Layout (Layout/Layout_Tab.mel)
+        UVMP_LayoutTab();
+
+        //---- Check (Check/Check_Tab.mel)
+        UVMP_CheckTab();
+
+    setParent ..;   //tabs
+    text -hl 1 -al "center" -h 22 -ann "Open the website"
+        -l ("More products: <a href=\"https://tranthangminh.github.io/products\" style=\"color:" + UVMP_GreenHex() + "\">tranthangminh.github.io/products</a>") UVMP_CreditTX;
+    setParent ..;   //form
+    //messages go to Maya's command line (bottom of the main window), no status line of its own
+    formLayout -e
+        -attachForm UVMP_TopCL "top" 4 -attachForm UVMP_TopCL "left" 6 -attachForm UVMP_TopCL "right" 4
+        -attachControl UVMP_Tabs "top" 4 UVMP_TopCL -attachForm UVMP_Tabs "left" 0 -attachForm UVMP_Tabs "right" 0
+        -attachControl UVMP_Tabs "bottom" 2 UVMP_CreditTX
+        -attachForm UVMP_CreditTX "left" 0 -attachForm UVMP_CreditTX "right" 0 -attachForm UVMP_CreditTX "bottom" 2
+        $form;
+
+    string $names[] = UVMP_TabNames();
+    for ($i = 0; $i < size($names); $i++)       //a label shows "&&" as "&"
+        tabLayout -e -tabLabelIndex ($i + 1) (substituteAllString($names[$i], "&", "&&")) UVMP_Tabs;
+    UVMP_ShowTab(UVMP_SavedTab());
+    //the sub tabs of Layout (up to 25/12)
+    if (`optionVar -exists UVMP_LayoutPage`) optionVar -remove UVMP_LayoutPage;
+    UVMP_TabHeight("UVMP_Tabs", 1);
+    optionMenu -e -sl (UVMP_OptInt("Step", 1)) UVMP_StepOM;
+    optionMenu -e -sl (UVMP_OptInt("Packer", 1)) UVMP_PackerOM;
+    optionMenu -e -en `checkBox -q -v UVMP_RotateCB` UVMP_StepOM;
+    string $packerNow = UVMP_PackerName();
+    intSliderGrp -e -en ($packerNow == "raster" || $packerNow == "tiers") UVMP_PartsSL;
+    UVMP_LayoutLabel();
+    UVMP_SelectAsLabel();
+    UVMP_DeleteEmpty();
+    UVMP_ListsOld();                //the lists are filled at once, whatever tab opens first
+    UVMP_GroupsNow();
+    UVMP_KeepNow();
+    UVMP_ShowResult();
+    UVMP_TxRatioLabel();
+    evalDeferred -lowestPriority "UVMP_PanelReady";     //the live rows of the open tab, the selection
+    UVMP_HotkeySetup();            //Alt+Shift+G, once per hotkey set (GroupPin/GroupPin_Hotkey.mel)
+    UVMP_HotkeyShow();              //the key on the line under the two boxes
+    UVMP_TopBoxesEnable();          //greyed out while the Unwrap tab is open
+    UVMP_MoveSnapFollow();          //Unwrap tab: Move snaps to the padding grid
+    scriptJob -uiDeleted UVMP_MainForm "UVMP_MoveSnapClosed";
+    //follow the scene while the panel is open (the jobs die with the panel)
+    scriptJob -parent UVMP_MainForm -event "SelectionChanged" "UVMP_OnSelection";
+    scriptJob -parent UVMP_MainForm -event "SceneOpened" "UVMP_SceneChanged";
+    scriptJob -parent UVMP_MainForm -event "NewSceneOpened" "UVMP_SceneChanged";
+    scriptJob -parent UVMP_MainForm -event "Undo" "UVMP_UndoRedo";
+    scriptJob -parent UVMP_MainForm -event "Redo" "UVMP_UndoRedo";
+}
+
+//Open (or bring back) the dockable panel. Maya rebuilds it at startup when it was docked.
+global proc UVMP_Open()
+{
+    //clicking the tool again rebuilds the panel (picks up edited files, a fresh UI)
+    if (`workspaceControl -exists UVMaxPowerWS`) deleteUI UVMaxPowerWS;
+    workspaceControl -label "UV Max Power" -retain false -floating 1 -initialWidth 300 -initialHeight 600 -minimumWidth 300
+        -uiScript "if (!`exists UVMP_UI`) eval(\"source \\\"\" + `internalVar -uad` + \"scripts/MayaTools/MAX_Collections/UVMaxPower/UVMaxPowerLib.mel\\\"\"); UVMP_UI();"
+        UVMaxPowerWS;
+}
+
+//Run on its own (pasted in the Script Editor, or sourced alone): load the whole tool and open it.
+//Skipped while UVMaxPowerLib.mel loads the parts ($gUVMP_Loading = 1). The path is written
+//here, not through UVMP_Dir(): the library (and its helper) may not be loaded yet.
+global int $gUVMP_Loading;
+if (!$gUVMP_Loading) eval("source \"" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/UVMaxPower/UVMaxPowerLib.mel\"");

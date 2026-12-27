@@ -1,0 +1,29 @@
+//Puts the Max_Model shelf (shelf_Max_Model.mel next to this file) in the open Maya, no restart needed.
+//"Drag this into Maya to Install.mel" runs this file; it can also be run on its own.
+//Shelf already there: asks first, then fills it again. The old buttons are saved as Max_Model_old.mel in prefs/shelves.
+global proc MAX_LoadShelf(){
+    global string $gShelfTopLevel;
+    string $file = `internalVar -uad` + "scripts/MayaTools/_Shelves/shelf_Max_Model.mel";
+    if (!`filetest -f $file`){
+        warning ("File not found: " + $file);
+        return;
+    }
+    if (!`shelfLayout -exists Max_Model`){
+        loadNewShelf $file;
+        return;
+    }
+    string $answer = `confirmDialog -title "Max_Model shelf" -button "Update" -button "Keep mine"
+        -defaultButton "Update" -cancelButton "Keep mine" -dismissString "Keep mine"
+        -message "This Maya already has a Max_Model shelf.\n\nUpdate: put in the new buttons. Buttons you added yourself go away\n(the old shelf is saved as Max_Model_old.mel in prefs/shelves)."`;
+    if ($answer != "Update") return;
+    string $shelf = $gShelfTopLevel + "|Max_Model";
+    string $buttons[] = `shelfLayout -q -childArray $shelf`;
+    if (size($buttons)) saveShelf $shelf (`internalVar -userShelfDir` + "Max_Model_old");
+    for ($b in $buttons) deleteUI ($shelf + "|" + $b);
+    setParent $shelf;
+    eval("source \"" + $file + "\"");
+    eval("shelf_Max_Model");
+    tabLayout -e -selectTab Max_Model $gShelfTopLevel;
+    shelfTabChange;
+}
+MAX_LoadShelf;

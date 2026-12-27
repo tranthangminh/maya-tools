@@ -1,0 +1,215 @@
+//UV Max Power - Group & Pin tab: Select UV as (UV Shell / UV Vertices), clicking a list row,
+//the selection follower (whole group / pin / stack, Lock pins) and the scene jobs of the panel.
+//Part of the library (procedures, plus a run-alone line at the end), sourced by UVMaxPowerLib.mel.
+
+//---------------------------------------------------------------- "Select UV as": UV Shell / UV Vertices
+//1 = UV shells (default), 0 = UV vertices. Used by the group / pin lists and the auto group check.
+global proc int UVMP_SelectShells()
+{
+    return UVMP_OptInt("SelectAs", 1);
+}
+
+global proc UVMP_SelectAsLabel()
+{
+    if (`button -exists UVMP_SelectAsBT`)
+        button -e -l (UVMP_SelectShells() ? "UV Shell" : "UV Vertices") UVMP_SelectAsBT;
+}
+
+global proc UVMP_ToggleSelectAs()
+{
+    optionVar -iv UVMP_SelectAs (1 - UVMP_SelectShells());
+    UVMP_SelectAsLabel();
+    //turn what is selected now into the new mode
+    string $sel[] = `ls -selection`;
+    if (size($sel)) UVMP_SelectAs($sel);
+}
+
+//Select the whole UV shells of $items (faces, UVs...) as UV shells or as UV vertices
+global proc UVMP_SelectAs(string $items[])
+{
+    if (!size($items)) return;
+    if (UVMP_SelectShells())
+    {
+        select -r $items;
+        //Maya's "Select > Convert Selection > To UV Shell": UV shell components + UV shell mode
+        if (!catch(eval("ConvertSelectionToUVShell"))) return;
+    }
+    string $uvs[] = `polyListComponentConversion -toUV $items`;
+    select -r $uvs;
+    catchQuiet(`polySelectBorderShell 0`);      //grow to whole shells
+    catch(eval("ConvertSelectionToUVs"));        //UV vertex selection mode
+}
+
+//Click in a list: select the UV shells of the picked sets (as UV shells or UV vertices)
+global proc UVMP_SelectSets(string $kind)
+{
+    global string $gUVMP_Clicked[];
+    string $picked[] = UVMP_Picked($kind);
+    if (!size($picked)) return;
+    //remember the row clicked last (Add / Rename use it when several rows are lit)
+    string $old[] = $gUVMP_Clicked;
+    string $last = "";
+    for ($p in $picked) if (!stringArrayContains($p, $old)) $last = $p;
+    if ($last == "") $last = $picked[size($picked) - 1];
+    int $slot = ($kind == "pin") ? 1 : 0;
+    $gUVMP_Clicked[$slot] = $last;
+    string $faces[];
+    for ($s in $picked)
+    {
+        if (!`objExists $s`) continue;
+        string $members[] = `sets -q $s`;
+        $faces = stringArrayCatenate($faces, $members);
+    }
+    if (!size($faces))
+    {
+        UVMP_Status("The picked " + UVMP_Word($kind) + " is empty.");
+        return;
+    }
+    //the list's own pick: the selection follower must not pull in more sets (pins of these shells)
+    global int $gUVMP_Quiet;
+    $gUVMP_Quiet = 1;
+    UVMP_SelectAs($faces);
+    $gUVMP_Quiet = 0;
+    if (UVMP_FollowOn()) UVMP_Python("on_selection(" + UVMP_FollowArgs() + ", 0, 0, " + UVMP_ShellMode() + ")");    //remember it, the rows stay as clicked
+    UVMP_Status("");
+}
+
+//---------------------------------------------------------------- what moves as one block
+//ONE rule for every tab, the two check boxes at the top of the panel: the selection below, Layout,
+//Fit into Free Space, Unstack (groups / pins and stacks) and Check Padding (stacks) ask here.
+//What does not follow them: Snap and Align (the selected shells only, each on its own), pins always stay still in Layout (MAX packers), and Unstack always
+//keeps stacks of the same shape (its job is taking the other overlapping shells apart).
+global proc int UVMP_KeepSets()   { return UVMP_OptInt("AutoSelect", 1); }
+global proc int UVMP_KeepStacks() { return UVMP_OptInt("AutoSelectStack", 1); }
+
+//The groups to keep whole: all of them, none when the check box is off
+global proc string[] UVMP_KeptSets(string $kind)
+{
+    string $sets[];
+    if (UVMP_KeepSets()) $sets = UVMP_Sets($kind);
+    return $sets;
+}
+
+//Python arguments of a command that moves shells (UVMaxPower_Blocks.picked_blocks). Lock pins on:
+//the pins, so a block with a pinned shell is left alone.
+global proc string UVMP_BlockArgs()
+{
+    string $locked[];
+    if (UVMP_OptInt("LockPins", 0)) $locked = UVMP_Sets("pin");
+    return ("groups=" + UVMP_PyList(UVMP_KeptSets("group")) + ", pins=" + UVMP_PyList(UVMP_KeptSets("pin"))
+        + ", stacks=" + UVMP_KeepStacks() + ", locked=" + UVMP_PyList($locked));
+}
+
+//---------------------------------------------------------------- following the selection
+//Light the rows of the sets the selected shells are in. Only shells picked whole count (25/12): Maya's
+//UV Shell mode, or all the UVs / all the faces of a shell (double click, marquee...); a few UVs or
+//faces, vertices, edges stay as picked. The rules: on_selection (GroupPin_SelectFollow.py). Options:
+//- Select + move whole Group / Pin: picking one shell of a set picks the whole set, unpicking one
+//  unpicks the whole set.
+//- Select + move whole Auto Group Overlapping: the same for stacks of overlapping shells.
+//- Lock pins: UVs / faces / UV shells of pins cannot be picked in the viewport / UV Editor, only from
+//  the list.
+//$follow 0: only remember the selection and light the rows (after the panel's own picks).
+//The panel's own re-pick is kept out of the undo queue, so Ctrl+Z steps back over the user's
+//click and is not caught by a new automatic pick.
+//All three off, or the Unwrap tab open (UV vertices are picked there for Keep Straight, straighten
+//regions...): nothing runs at all. Turning one on / leaving that tab calls this once with $follow 0.
+global proc int UVMP_FollowOn()
+{
+    return ((UVMP_KeepSets() || UVMP_KeepStacks() || UVMP_OptInt("LockPins", 0)) && !UVMP_TabIs("Unwrap"));
+}
+
+//The rows of the Groups / Pins lists follow the selection: that box on and the lists in view
+global proc int UVMP_RowsOn()
+{
+    return (UVMP_KeepSets() && UVMP_GroupsSeen());
+}
+
+//First arguments of on_selection: whole sets, whole stacks, Lock pins
+global proc string UVMP_FollowArgs()
+{
+    return (UVMP_KeepSets() + ", " + UVMP_KeepStacks() + ", " + UVMP_OptInt("LockPins", 0));
+}
+
+//Maya picks UV shells now (each face it has selected stands for a whole shell)
+global proc int UVMP_ShellMode()
+{
+    if (`selectMode -q -component`) return (`selectType -q -meshUVShell` && !`selectType -q -facet`);
+    return (`selectType -q -ocm -meshUVShell` && !`selectType -q -ocm -facet`);
+}
+
+//Ctrl or Shift is held: the click may take shells away
+global proc int UVMP_Removing()
+{
+    int $keys = `getModifiers`;         //1 Shift, 4 Ctrl, 8 Alt
+    return (($keys % 2) || (($keys / 4) % 2));
+}
+
+//One of the three check boxes changed (by hand; the hotkey: UVMP_ToggleAutoSelect)
+global proc UVMP_FollowChanged()
+{
+    UVMP_SaveOptions();
+    UVMP_SyncSelection(0);
+}
+
+global proc UVMP_SyncSelection(int $follow)
+{
+    if (!UVMP_FollowOn() || !UVMP_HasList("group")) return;
+    if (UVMP_KeepSets() || UVMP_OptInt("LockPins", 0)) UVMP_GroupsNow();      //the face index, when old
+    //it also picks / unpicks the rest of the block itself, outside the undo queue
+    string $r = UVMP_Python("on_selection(" + UVMP_FollowArgs() + ", " + UVMP_RowsOn() + ", " + $follow + ", " + UVMP_ShellMode() + ", " + UVMP_Removing() + ")");
+    if ($r == "") return;
+    string $lines[];
+    tokenize $r "\n" $lines;
+    for ($line in $lines)
+    {
+        string $head = `substring $line 1 2`;
+        string $body = (size($line) > 2) ? `substring $line 3 (size($line))` : "";
+        if ($head == "G:" || $head == "P:")
+        {
+            string $list = UVMP_ListName(($head == "P:") ? "pin" : "group");
+            if (!`textScrollList -exists $list`) continue;
+            textScrollList -e -da $list;
+            string $names[];
+            tokenize $body "," $names;
+            for ($n in $names) catchQuiet(`textScrollList -e -selectUniqueTagItem $n $list`);
+        }
+    }
+}
+
+//scriptJob SelectionChanged (runs while the panel is open). Each part asks first if it is on and
+//seen (the list of these tests: UVMaxPower_Panel.mel, live work)
+global proc UVMP_OnSelection()
+{
+    global int $gUVMP_Quiet;
+    UVMP_InfoLater();
+    UVMP_TexelLater();         //Texel tab: live rows
+    UVMP_CleanLater();         //Check tab: Clean Up counts of the selection
+    if ($gUVMP_Quiet) return;
+    UVMP_SyncSelection(1);
+    UVMP_KeepLight();          //Keep Straight rows of the UV shells selected whole
+}
+
+//scriptJob SceneOpened / NewSceneOpened: the lists show the new scene's sets
+global proc UVMP_SceneChanged()
+{
+    if (!UVMP_HasList("group")) return;
+    UVMP_DeleteEmpty();
+    UVMP_ListsOld();
+    UVMP_ShowNow();
+    UVMP_Status("");
+}
+
+//scriptJob Undo / Redo: recount what can be seen (UVs and sets may have changed back), nothing is
+//changed in the scene here
+global proc UVMP_UndoRedo()
+{
+    UVMP_ListsOld();
+    UVMP_ShowNow();
+}
+
+//Run on its own (pasted in the Script Editor, or sourced alone): load the whole tool and open it.
+//Skipped while UVMaxPowerLib.mel loads the parts ($gUVMP_Loading = 1). The path is written
+//here, not through UVMP_Dir(): the library (and its helper) may not be loaded yet.
+global int $gUVMP_Loading;
+if (!$gUVMP_Loading) eval("source \"" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/UVMaxPower/UVMaxPowerLib.mel\"");

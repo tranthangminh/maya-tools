@@ -1,0 +1,227 @@
+if (`workspaceControl -exists SwapTool`){
+    workspaceControl -e -r SwapTool;}
+//320 px (16/12): the 3 tabs need 300 (76 + 103 + 121, measured in Maya 2027) plus the frame
+//16/12: the lists of Swap Tool and Layer Management fill the window height (no 500 px cap),
+//so the window starts 400 px tall and keeps the height you drag it to
+else workspaceControl -minimumWidth 320 -initialWidth 320 -initialHeight 400 -retain false -floating 1 -uiScript "SwapToolUI" SwapTool;
+
+global proc SWAPTOOL_ReadLayers (){
+	// put objects in list
+    for ($i in `ls -type "displayLayer"`) textScrollList -e -a($i) LayersList;
+    textScrollList -e -ri "defaultLayer" LayersList;
+}
+global proc SWAPTOOL_ShowLayer (){
+    string $listLayers[] = `textScrollList -q -si LayersList`;
+    layerEditorLayerButtonSelect 0 listLayers[0];
+    if (size($listLayers) > 0){
+        for ($i in $listLayers){
+            layerEditorLayerButtonSelect 4 $i;
+        }
+    }
+    setLayerTo selected".visibility" 1;
+}
+
+global proc SwapToolUI(){
+    global float $gMAX_repeatLast[];
+    string $maxDir = `internalVar -uad` + "scripts/MayaTools/MAX_Collections/";
+    if (`filetest -f ($maxDir + "MAX_Collections_Theme.mel")`) { eval("source \"" + $maxDir + "MAX_Collections_Theme.mel\""); MAX_ThemeInitCMD(); }
+    global float $gMAX_cOrange[], $gMAX_bgTertiary[], $gMAX_headerModel[];
+    //The same colours without MAX Collections
+    if (size($gMAX_bgTertiary) < 3) $gMAX_bgTertiary = {0.204, 0.204, 0.204};
+    if (size($gMAX_cOrange) < 3) $gMAX_cOrange = {0.859, 0.580, 0.337};
+    if (size($gMAX_headerModel) < 3) $gMAX_headerModel = {0.391, 0.336, 0.287};
+    if (size($gMAX_repeatLast) < 3) $gMAX_repeatLast = {0.314, 0.314, 0.314};
+    
+    global string $object01;
+    global string $object02;
+    
+    global int $swapstring01 = 1;
+    global int $undoRedoVar = 1; //0 is Redo, 1 is Undo
+    
+    //16/12: 3 tabs instead of 3 collapsible frames (Swap Tool, Swap 2 Objects, Layer Management);
+    //the tab last open comes back (optionVar MAX_SwapToolTab)
+    string $tabs = `tabLayout -cr 1 -sc "SWAPTOOL_TabChanged" SwapToolTabs`;
+    	////////////////////////////////////////////////////////
+        	//formLayout: the buttons on top, the list stretched to the bottom of the window
+        	string $page1 = `formLayout SwapToolPage`;
+        	    string $top1 = `columnLayout -adj 1`;
+            	rowLayout -nc 3 -adj 2;
+                    button -w 120 -h 40 -l "Get" -c "SWAPTOOL_GetSelectedObjFN();" -ann "Guide: Choose more than 2 Objects" -bgc $gMAX_cOrange[0] $gMAX_cOrange[1] $gMAX_cOrange[2];
+                        popupMenu; menuItem -l "Turn on Undo then Redo" -c "iconTextButton -e -vis 1 UndoThenRedoButton;";
+                    button -h 40 -en 0 -l "Show All" -c "SWAPTOOL_ShowAllAction();" ShowAllButtton;
+                setParent ..;
+                iconTextButton -h 25 -rpt 1 -vis 0 -l "Undo then Redo" -bgc $gMAX_repeatLast[0] $gMAX_repeatLast[1] $gMAX_repeatLast[2] -c "SWAPTOOL_UndoThenRedoCMD" -style "textOnly" UndoThenRedoButton;
+            	iconTextButton -h 30 -l "No Object is Gotten" -en 0 -style "iconAndTextHorizontal" -c "select `textScrollList -q -ai LodsList`" IconGroup;
+            	setParent ..;
+                textScrollList -vis 0 -allowMultiSelection 1
+                    -sc "$swaptring = 1; hide `textScrollList -q -ai LodsList`; showHidden `textScrollList -q -si LodsList`;"
+                    -dcc "select -r `textScrollList -q -si LodsList`; showHidden `textScrollList -q -si LodsList`;" LodsList;
+            setParent ..;
+            formLayout -e -af $top1 "top" 0 -af $top1 "left" 0 -af $top1 "right" 0
+                -ac LodsList "top" 0 $top1 -af LodsList "left" 0 -af LodsList "right" 0 -af LodsList "bottom" 0 $page1;
+        ////////////////////////////////////////////////////////
+	        columnLayout -adj 1 Swap2Page;
+        	    rowLayout -nc 2 -adj 2;
+        	        button -w 120 -h 35 -l "Store 2 Objects" -c "SWAPTOOL_StoreCMD();" -ann "Guide: Choose 2 Objects" -bgc $gMAX_cOrange[0] $gMAX_cOrange[1] $gMAX_cOrange[2] Store2ObjsButtton;
+        	        button -w 120 -h 35 -en 0 -l "Show 2 Objects" -c "showHidden (`textScrollList -q -ai SwapList`);" Show2ObjsButtton;
+        	    setParent ..;
+        	    //2 rows shown whole (16/12): rows 15 px + frame 2 px = 34 (Maya 2027), 40 leaves room
+        	    textScrollList -h 40 -w 238 -en 0 -allowMultiSelection 1 -a "No Object is Stored"
+                    -sc "$swaptring = 1; hide `textScrollList -q -ai LodsList`; showHidden `textScrollList -q -si LodsList`;"
+                    -dcc "select -r `textScrollList -q -si LodsList`; showHidden `textScrollList -q -si LodsList`;" SwapList;
+        	    iconTextButton -h 50 -en 0 -l "Swap 2 Objects" -rpt 1 -bgc $gMAX_repeatLast[0] $gMAX_repeatLast[1] $gMAX_repeatLast[2] -c "SWAPTOOL_SwapCMD();"
+        	        -style "textOnly" -i1 "polyMergeVertex.png" Swap2ObjsButtton;
+        	setParent ..;
+        ////////////////////////////////////////////////////////
+	        //formLayout like the Swap Tool page: the layer list stretched to the bottom
+	        string $page3 = `formLayout LayerPage`;
+	            string $top3 = `columnLayout -adj 1`;
+        	    rowLayout -nc 2 -adj 2;
+        	        button -w 120 -h 35 -l "Update" -c "textScrollList -e -ra LayersList; SWAPTOOL_ReadLayers";
+        	        button -w 120 -h 35 -l "Show All Layer" -c "setLayerTo all\".visibility\" 1;";
+        	    setParent ..;
+        	    frameLayout -l "Layers Settings" -cll 1 -cl 1;
+        	        rowLayout -nc 2 -adj 2 -bgc $gMAX_bgTertiary[0] $gMAX_bgTertiary[1] $gMAX_bgTertiary[2];
+            	        frameLayout -l "All Layers"; columnLayout -adj 1;
+            	            button -w 120 -h 20 -l "Normal" -c "setLayerTo all\".displayType\" 0;";
+            	            button -w 120 -h 20 -l "Template" -c "setLayerTo all\".displayType\" 1;";
+            	            button -w 120 -h 20 -l "Reference" -c "setLayerTo all\".displayType\" 2;";
+            	            button -w 120 -h 20 -l "Shaded Mode" -c "setLayerTo all\".shading\" 1;";
+            	            button -w 120 -h 20 -l "Unshaded" -c "setLayerTo all\".shading\" 0;";
+            	        setParent ..; setParent ..;
+            	        frameLayout -l "Selected Layers"; columnLayout -adj 1;
+            	            button -w 120 -h 20 -l "Normal Mode" -c "setLayerTo selected\".displayType\" 0;";
+            	            button -w 120 -h 20 -l "Template Mode" -c "setLayerTo selected\".displayType\" 1;";
+            	            button -w 120 -h 20 -l "Reference Mode" -c "setLayerTo selected\".displayType\" 2;";
+            	            button -w 120 -h 20 -l "Shaded Mode" -c "setLayerTo selected\".shading\" 1;";
+            	            button -w 120 -h 20 -l "Unshaded" -c "setLayerTo selected\".shading\" 0;";
+            	        setParent ..; setParent ..;
+            	    setParent ..;
+        	    setParent ..;
+        	    setParent ..;
+        	    textScrollList -allowMultiSelection 1
+        	        -sc "setLayerTo all\".visibility\" 0; SWAPTOOL_ShowLayer"
+        	        -dcc "layerEditorSelectObjects \"\";" LayersList;
+        	setParent ..;
+        	formLayout -e -af $top3 "top" 0 -af $top3 "left" 0 -af $top3 "right" 0
+        	    -ac LayersList "top" 0 $top3 -af LayersList "left" 0 -af LayersList "right" 0 -af LayersList "bottom" 0 $page3;
+	    setParent ..;
+    tabLayout -e -tl SwapToolPage "Swap Tool" -tl Swap2Page "Swap 2 Objects" -tl LayerPage "Layer Management" $tabs;
+    int $tab = `optionVar -exists MAX_SwapToolTab` ? `optionVar -q MAX_SwapToolTab` : 1;
+    if ($tab >= 1 && $tab <= 3) tabLayout -e -sti $tab $tabs;
+    SWAPTOOL_ReadLayers;
+}
+//the tab open now is remembered for the next time
+global proc SWAPTOOL_TabChanged(){
+    optionVar -iv MAX_SwapToolTab `tabLayout -q -sti SwapToolTabs`;
+}
+global proc SWAPTOOL_UndoThenRedoCMD(){
+    global int $undoRedoVar;
+    if ($undoRedoVar == 0){
+        $undoRedoVar = 1;
+        Redo;
+    }
+    else {
+        $undoRedoVar = 0;
+        Undo;
+    }
+}
+//SWAP 2 OBJECTS - Store
+global proc SWAPTOOL_StoreCMD (){
+    string $selectedObj[] = `ls -sl`;
+    if (`size($selectedObj)` < 2){
+        confirmDialog -title "Error" -message "Please choose 2 objects" -button "OK" -defaultButton "OK";
+    }
+    else{
+        if (`size($selectedObj)` > 2) confirmDialog -title "Warning" -message "Only first 2 objects are stored" -button "OK" -defaultButton "OK";
+        textScrollList -e -ra SwapList;
+        for ($i = 0; $i < 2; $i ++){
+            textScrollList -e -a $selectedObj[$i] SwapList;
+        }
+        textScrollList -e -en 1 SwapList;
+        iconTextButton -e -en 1 Swap2ObjsButtton;
+        button -e -en 1 Show2ObjsButtton;
+    }
+}
+//SWAP 2 OBJECTS - Swap
+global proc SWAPTOOL_SwapCMD (){
+    global int $swapstring01;
+    global int $undoRedoVar;
+	$undoRedoVar = 1;
+	string $listObj[] = `textScrollList -q -ai SwapList`;
+    if($swapstring01 == 1){
+        showHidden $listObj[0];
+        hide $listObj[1];
+        $swapstring01 = 2;
+    }else {
+        showHidden $listObj[1];
+        hide $listObj[0];
+        $swapstring01 = 1;
+    }
+}
+
+//SWAP Tool -  Get Selected Objects BUTTON
+global proc SWAPTOOL_GetSelectedObjFN(){
+    string $groupname;
+    global int $undoRedoVar;
+    $undoRedoVar = 1;
+    
+    string $tempVar[] = `ls -sl`;
+    //select nothing and get
+    if ($tempVar[0] == ""){
+        select -allDagObjects;
+        string $tempVar[] = `ls -sl`;
+        $groupname = "All Objects in the Scene Selected";
+    }
+    else if (size($tempVar) == 1) $groupname = $tempVar[0];
+    //select group and get
+    else $groupname = "Specific Objects are Selected";
+    SWAPTOOL_readSwapgroup($groupname);
+}
+
+//SWAP Tool - 
+global proc SWAPTOOL_ShowAllAction () { // REFRESH AND SHOW ALL BUTTON
+    global int $undoRedoVar;
+	$undoRedoVar = 1;
+    showHidden (`textScrollList -q -ai LodsList`);
+    
+    string $currentGroup = `iconTextButton -q -l IconGroup`;
+    if ($currentGroup != "Specific Objects are Selected" || $currentGroup != "All Objects in the Scene Selected"){
+        select $currentGroup;
+        SWAPTOOL_GetSelectedObjFN;
+    }
+}
+//SWAP Tool - Read and import and objects to list
+global proc SWAPTOOL_readSwapgroup (string $groupname){
+	string $listName[];
+	int $errorVar = 0;
+	// Get Selected Objects
+	if ($groupname == "Specific Objects are Selected" || $groupname == "All Objects in the Scene Selected"){
+	    textScrollList -e -ra LodsList;
+	    $listName = `ls -sl`;
+	    // put objects in list
+        for ($i in $listName) textScrollList -e -a($i) LodsList;
+        if ($groupname == "All Objects in the Scene Selected") iconTextButton -e -en 1 -l "Show All" -i1 "menuIconChannels.png" -l $groupname IconGroup;
+        else iconTextButton -e -en 1 -i1 "editPCM.png" -l $groupname IconGroup;
+        button -e -en 1 -l "Show All" ShowAllButtton;
+	}
+	// Get Group
+	else {
+        select `listRelatives -f $groupname`;
+        $listName = `ls -sl`;
+        if (size($listName) < 2){
+            $errorVar = 1;
+            confirmDialog -title "Error" -message "Please select a group has more than 2 objects" -button "OK" -defaultButton "OK";
+        }
+    	else {
+    	    textScrollList -e -ra LodsList;
+    	    for ($j in $listName) textScrollList -e -a($j) LodsList;
+            iconTextButton -e -en 1 -i1 "setEdEditMode.png" -l $groupname IconGroup;
+            button -e -en 1 -l "Update list &&\nShow All" ShowAllButtton;
+        }
+	}
+	if ($errorVar == 0){
+    	//the list height follows the window (formLayout), no more 52..500 px sizing
+    	textScrollList -e -vis 1 LodsList;
+	}
+}

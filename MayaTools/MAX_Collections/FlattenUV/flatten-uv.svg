@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 32 32" width="32" height="32">
+  <rect width="32" height="32" fill="none" />
+  <polygon points="10 2 16.5 5.5 10 9 3.5 5.5" fill="#ffffff" />
+  <polygon points="3 7 9.3 10.4 9.3 17.4 3 14" fill="#5fad88" />
+  <polygon points="17 7 10.7 10.4 10.7 17.4 17 14" fill="#3b745a" />
+  <path d="M20 6 H25 V12" fill="none" stroke="#9fe0c0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  <polyline points="22 9.5 25 12.5 28 9.5" fill="none" stroke="#9fe0c0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="8" y="21" width="5" height="5" fill="#3b745a" />
+  <rect x="13.5" y="21" width="5" height="5" fill="#5fad88" />
+  <rect x="19" y="21" width="5" height="5" fill="#3b745a" />
+  <rect x="24.5" y="21" width="5" height="5" fill="#5fad88" />
+  <rect x="13.5" y="15.5" width="5" height="5" fill="#ffffff" />
+  <rect x="13.5" y="26.5" width="5" height="5" fill="#ffffff" />
+</svg>

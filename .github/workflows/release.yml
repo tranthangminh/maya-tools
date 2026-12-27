@@ -1,0 +1,48 @@
+# Packs the tools and drafts a GitHub Release named after the newest date in MayaTools/_Docs/CHANGELOG.md.
+# Does nothing when that date is already published. An unpublished draft of the same date is replaced.
+# Review the draft, then press Publish.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  draft:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Pack and draft the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $lines = [IO.File]::ReadAllLines("$PWD/MayaTools/_Docs/CHANGELOG.md")
+          $start = 0
+          while ($start -lt $lines.Count -and $lines[$start] -notmatch '^### \d{4}-\d\d-\d\d$') { $start++ }
+          if ($start -eq $lines.Count) { throw 'No "### <date>" heading in CHANGELOG.md' }
+          $version = $lines[$start].Substring(4).Replace('-', '.')
+          $end = $start + 1
+          while ($end -lt $lines.Count -and $lines[$end] -notmatch '^#{1,3} ') { $end++ }
+          $notes = ($lines[($start + 1)..($end - 1)] -join "`n").Trim()
+
+          $releases = gh release list --limit 200 --json tagName,isDraft | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the releases' }
+          $same = @($releases | Where-Object { $_.tagName -eq "v$version" })
+          if ($same | Where-Object { -not $_.isDraft }) { Write-Host "v$version is already published"; exit 0 }
+
+          & './Pack Maya Tools zip.ps1'
+          $file = 'Maya Tools.zip'
+
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash
+          "$notes`n`n---`nMaya 2018, 2019 and 2027. Extract the zip, then drag `"Drag this into Maya to Install.mel`" into the Maya viewport.`n`nSHA-256: ``$hash``" | Set-Content notes.md -Encoding utf8
+          if ($same) { gh release delete "v$version" --yes }
+          gh release create "v$version" $file --draft --title "Maya Tools v$version" --notes-file notes.md --target $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the release' }

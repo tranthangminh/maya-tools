@@ -1,0 +1,240 @@
+//UV Max Power - Layout tab: Layout, Fit into Free Space, their notes, and the fixed rows of Selection Info.
+//Part of the library (procedures, plus a run-alone line at the end), sourced by UVMaxPowerLib.mel.
+
+//---------------------------------------------------------------- actions
+global proc UVMP_Layout()
+{
+    UVMP_SaveOptions();
+    string $groups = UVMP_PyList(UVMP_KeptSets("group"));      //none while their check box is off
+    string $pins = UVMP_PyList(UVMP_Sets("pin"));
+    int $step = UVMP_RotateStep();
+    if (!$step) $step = 15;        //Free: Maya's packer turns by 15 degrees (the MAX packers: smallest box + quarter turns)
+    int $map = UVMP_MapSize();
+    string $packer = UVMP_PackerName();
+    float $together = UVMP_OptInt("KeepParts", 0) / 100.0;
+    string $call = "run_layout(" + $groups
+        + ", auto=" + (UVMP_KeepStacks() ? "True" : "False")
+        + ", rotate=" + (`checkBox -q -v UVMP_RotateCB` ? "True" : "False")
+        + ", rotate_step=" + $step
+        + ", scale=" + (`checkBox -q -v UVMP_ScaleCB` ? "True" : "False")
+        + ", padding_px=" + UVMP_LayoutPadding()
+        + ", margin_px=" + UVMP_Padding(1)
+        + ", map_size=" + $map
+        + ", packer='" + $packer + "'"
+        + ", budget=" + `intField -q -v UVMP_TimeIF`
+        + ", together=" + $together
+        + ", pin_sets=" + $pins + ")";
+    waitCursor -state on;
+    string $msg = UVMP_Python($call);
+    waitCursor -state off;
+    if ($msg == "") $msg = "Error\tLayout failed, see Script Editor.";
+    if (`gmatch $msg "Error*"`)
+    {
+        //nothing was laid out: the message on the command line, the notes stay those of the last layout
+        warning ("UV Max Power: " + substitute("^Error\t", $msg, ""));
+        return;
+    }
+    if (!UVMP_KeepSets() && size(UVMP_Sets("group"))) $msg += "\nNote\tgroups not kept (box off)";
+    global string $gUVMP_Result;
+    $gUVMP_Result = $msg;
+    UVMP_ShowResult();
+    UVMP_Refresh();
+    UVMP_SyncSelection(0);
+    UVMP_InfoAfter();
+    string $done[] = UVMP_RowText("Done", $msg);
+    UVMP_Status("Layout done: " + $done[1] + ".");
+}
+
+//Padding + of Layout settings (16/12, Layout and Fit into Free Space): px added to the Shell
+//padding, remembered (optionVar UVMP_PadPlus)
+global proc int UVMP_PadPlus()
+{
+    int $v = `intField -exists UVMP_PadPlusIF` ? `intField -q -v UVMP_PadPlusIF` : UVMP_OptInt("PadPlus", 0);
+    optionVar -iv UVMP_PadPlus $v;
+    return $v;
+}
+
+//The gaps Layout and Fit leave: Shell padding + Padding +, never under 0
+global proc int UVMP_LayoutPadding()
+{
+    int $pad = UVMP_Padding(0) + UVMP_PadPlus();
+    return ($pad < 0) ? 0 : $pad;
+}
+
+//Rotation step of Layout settings in degrees; "Free" (16/12) gives 0
+global proc int UVMP_RotateStep()
+{
+    string $step = `optionMenu -q -v UVMP_StepOM`;
+    if ($step == "Free") return 0;
+    return (int)substitute("[^0-9]+", $step, "");
+}
+
+//Fit into Free Space: the selected blocks into the free space of the 0-1 tile, the other shells of
+//the meshes shown stay. Same settings as Layout (Map size, paddings + Padding +, Rotate + step, Layout
+//Time = how long it may search; Esc keeps the best so far); its notes go under the button. One undo
+//step. Afterwards every shell it was given is selected again, placed or not (the 'Picked' line).
+global proc UVMP_FitFree()
+{
+    UVMP_SaveOptions();
+    int $rot = `checkBox -q -v UVMP_RotateCB`;      //Rotate + step of Layout settings (Free: every 15 deg + smallest box)
+    int $step = UVMP_RotateStep();
+    string $call = "fit_free(" + UVMP_BlockArgs()
+        + ", rotate=" + ($rot ? "True" : "False")
+        + ", rotate_step=" + ($step ? $step : 90)
+        + ", free_rotate=" + (($rot && !$step) ? "True" : "False")
+        + ", padding_px=" + UVMP_LayoutPadding()
+        + ", padding_offset=" + UVMP_PadPlus()
+        + ", margin_px=" + UVMP_Padding(1)
+        + ", map_size=" + UVMP_MapSize()
+        + ", budget=" + `intField -q -v UVMP_TimeIF` + ")";
+    waitCursor -state on;
+    undoInfo -openChunk -chunkName "UVMP_FitFree";
+    string $msg = UVMP_Python($call);
+    string $picked[];
+    string $lines[];
+    tokenize $msg "\n" $lines;
+    for ($line in $lines)
+        if (`gmatch $line "Picked\t*"`) tokenize (substitute("^Picked\t", $line, "")) " " $picked;
+    if (size($picked)) catch(UVMP_SelectAs($picked));     //in catch: the chunk always closes
+    undoInfo -closeChunk;
+    waitCursor -state off;
+    if ($msg == "") $msg = "Error\tFit into Free Space failed, see Script Editor.";
+    if (`gmatch $msg "Error*"`)
+    {
+        warning ("UV Max Power: " + substitute("^Error\t", $msg, ""));
+        return;
+    }
+    global string $gUVMP_Result;
+    $gUVMP_Result = $msg;
+    UVMP_ShowResult();
+    UVMP_Refresh();
+    UVMP_SyncSelection(0);
+    UVMP_InfoAfter();
+    string $done[] = UVMP_RowText("Done", $msg);
+    UVMP_Status("Fit into Free Space: " + $done[1] + ", all selected" + (`gmatch $msg "*did not fit*"` ? " (some did not fit)." : "."));
+}
+
+//The notes under the Layout and Fit buttons ('Label<TAB>value' lines of run_layout / fit_free, kept
+//until the next Layout, also when the panel is rebuilt) and the thumbnails of Saved Results
+global proc UVMP_ShowResult()
+{
+    global string $gUVMP_Result;
+    if (!`columnLayout -exists UVMP_ResultCL`) return;
+    UVMP_ShowRows("UVMP_ResultCL", $gUVMP_Result);
+    UVMP_ShowChoices();
+}
+
+//---------------------------------------------------------------- fixed rows
+//The layout notes, Selection Info and Live Texel show their numbers in FIXED rows: built once with
+//the tab (the names always shown), afterwards only their text changes. Nothing is created or
+//deleted later, so the frames never change height: rows deleted and made again on every
+//selection left the frame at the height of the rows before (Maya lays out before the old rows
+//are really gone: empty space, or rows hidden under the next frame). One line per row, 18 px;
+//a value longer than the width is cut (it may wrap, so it never widens the panel), its whole
+//text is in the tooltip.
+//A slot is "Name" or "Name|Label|Label...": the lines of those labels go into that row (several:
+//joined with ", ", a label other than the name is written before its value).
+//Build them with the current parent = $layout (a columnLayout); the rows are $layout_R<i>.
+global proc UVMP_SlotRows(string $layout, string $slots[])
+{
+    string $values[];
+    for ($i = 0; $i < size($slots); $i++)
+    {
+        string $keys[];
+        tokenize $slots[$i] "|" $keys;
+        string $help = UVMP_RowHelp($keys[0]);
+        rowLayout -nc 2 -adj 2 -cw 1 70 -h 18 -dtg $slots[$i] -ann $help ($layout + "_R" + $i);
+            text -l $keys[0] -al "left" -fn "boldLabelFont" -h 18 -ann $help ($layout + "_N" + $i);
+            $values[$i] = `text -l "" -al "left" -w 60 -h 18 -ann $help ($layout + "_V" + $i)`;
+        setParent ..;
+    }
+    UVMP_OneLine($values);
+}
+
+//Text controls that stay one line and never widen the panel (core.one_line_labels: no word wrap,
+//width ignored, a long text cut at the edge). NOT word wrap: a wrapping text tells Maya the height
+//it needs at its smallest width (2-3 lines) and the frame was made that tall (empty space).
+global proc UVMP_OneLine(string $names[])
+{
+    if (size($names)) UVMP_Python("one_line_labels(" + UVMP_PyList($names) + ")");
+}
+
+//Text without the Qt rich-text tags (tooltips)
+global proc string UVMP_PlainText(string $s)
+{
+    while (`gmatch $s "*<*>*"`) $s = substitute("<[^>]*>", $s, "");
+    return $s;
+}
+
+//Lines 'Label<TAB>value' into the fixed rows of $layout (UVMP_SlotRows); a row with no line goes
+//blank. Error lines are not shown (the button that failed says it on the command line); Note:
+//grey value (short hints); a Warning makes the row's name orange.
+global proc UVMP_ShowRows(string $layout, string $msg)
+{
+    for ($i = 0; `rowLayout -exists ($layout + "_R" + $i)`; $i++)
+    {
+        string $row = $layout + "_R" + $i;
+        string $t[] = UVMP_RowText(`rowLayout -q -dtg $row`, $msg);
+        text -e -l $t[0] -ann $t[2] ($layout + "_N" + $i);
+        text -e -l $t[1] -ann $t[2] ($layout + "_V" + $i);
+        rowLayout -e -ann $t[2] $row;
+    }
+}
+
+//{name, value, tooltip} of one fixed row (slot "Name|Label...") for the lines $msg (no UI here)
+global proc string[] UVMP_RowText(string $slot, string $msg)
+{
+    string $keys[], $lines[];
+    tokenize $slot "|" $keys;
+    tokenize $msg "\n" $lines;
+    string $value = "";
+    int $warn = 0;
+    for ($line in $lines)
+    {
+        string $label = `match "^[^\t]*" $line`;
+        int $k = -1;
+        for ($j = 0; $j < size($keys); $j++)
+            if ($keys[$j] == $label) $k = $j;
+        if ($k < 0) continue;
+        string $v = (size($line) > size($label) + 1) ? `substring $line (size($label) + 2) (size($line))` : "";
+        if ($v == "") continue;
+        if ($label == "Note") $v = "<font color=\"#9a9a9a\">" + $v + "</font>";
+        else if ($label == "Warning") $warn = 1;
+        else if ($label == "+ Padding")
+        {
+            //the main number: bold, MAX green
+            string $pct = `match "^[^ ]*" $v`;
+            $v = "<b><font color=\"" + UVMP_GreenHex() + "\">" + $pct + "</font></b>" + `substring $v (size($pct) + 1) (size($v))`;
+        }
+        else if ($k > 0) $v = $label + " " + $v;
+        $value += (($value == "") ? "" : ", ") + $v;
+    }
+    string $name = $warn ? ("<font color=\"#ff8c1a\">" + $keys[0] + "</font>") : $keys[0];
+    string $help = UVMP_RowHelp($keys[0]);
+    string $plain = UVMP_PlainText($value);
+    if ($plain != "") $help = ($help == "") ? $plain : ($plain + "\n\n" + $help);
+    return {$name, $value, $help};
+}
+
+//What a row means (its tooltip)
+global proc string UVMP_RowHelp(string $label)
+{
+    if ($label == "Shells") return "UV shells counted; pieces = blocks that move as one (a stack of overlapping shells, a group); stacks = shells lying on top of each other.";
+    if ($label == "Coverage") return "Part of the 0-1 tile under the shells (UV area only). A stack or an overlap counts once, parts out of the tile do not count.";
+    if ($label == "+ Padding") return "Part of the 0-1 tile in use when the padding is counted too: each shell grown by half the Shell padding, plus the Tile padding border. Packed as tight as possible = close to 100%; the rest is real free space.";
+    if ($label == "Gap") return "Space between neighbouring pieces in pixels of the Map size: the smallest one, and the usual one (nearest neighbour of each piece).";
+    if ($label == "Texel") return "Average texel density of these shells: pixels per cm (Maya's internal unit) and per m, for the Map size.";
+    if ($label == "vs Base") return "Texel of the selection as a percent of Base Texel (Texel tab), in the colour of the heatmap: each colour is 10% wide around its number (85-95% = the 90% colour), grey below 5%, red from 115%.";
+    if ($label == "Range") return "Lowest and highest texel density of the single shells (px/cm).";
+    if ($label == "Size") return "Width x height in pixels of the Map Size that the shells take (their box together).";
+    if ($label == "Outside") return "Shells lying fully out of the 0-1 tile (UDIM copies, overlap copies...).";
+    if ($label == "Time") return "Seconds the measure took.";
+    if ($label == "Notes") return "Notes of the last Layout or Fit into Free Space (grey); the name turns orange when there is a warning (pieces that did not fit or still overlap, groups laid out as one block).";
+    return "";
+}
+
+//Run on its own (pasted in the Script Editor, or sourced alone): load the whole tool and open it.
+//Skipped while UVMaxPowerLib.mel loads the parts ($gUVMP_Loading = 1). The path is written
+//here, not through UVMP_Dir(): the library (and its helper) may not be loaded yet.
+global int $gUVMP_Loading;
+if (!$gUVMP_Loading) eval("source \"" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/UVMaxPower/UVMaxPowerLib.mel\"");

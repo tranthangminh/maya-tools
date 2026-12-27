@@ -1,0 +1,615 @@
+MainScreenshotTool();
+
+global proc MainScreenshotTool(){ 
+    string $maxDir = `internalVar -uad` + "scripts/MayaTools/MAX_Collections/";
+    if (`filetest -f ($maxDir + "MAX_Collections_Theme.mel")`) { eval("source \"" + $maxDir + "MAX_Collections_Theme.mel\""); MAX_ThemeInitCMD(); }
+    global float $gMAX_bgControl[], $gMAX_bgTertiary[], $gMAX_cCyanBg[], $gMAX_cYellowBg[], $gMAX_cBlue[];
+    global float $gMAX_cActive[];
+    //The same colours without MAX Collections
+    if (size($gMAX_bgControl) < 3) $gMAX_bgControl = {0.365, 0.365, 0.365};
+    if (size($gMAX_bgTertiary) < 3) $gMAX_bgTertiary = {0.204, 0.204, 0.204};
+    if (size($gMAX_cActive) < 3) $gMAX_cActive = {0.322, 0.522, 0.651};
+    if (size($gMAX_cBlue) < 3) $gMAX_cBlue = {0.471, 0.584, 0.812};
+    if (size($gMAX_cCyanBg) < 3) $gMAX_cCyanBg = {0.276, 0.353, 0.362};
+    if (size($gMAX_cYellowBg) < 3) $gMAX_cYellowBg = {0.369, 0.359, 0.265};
+    global string $ScreenshotTool = "ScreenshotTool";
+    
+    if (`window -exists $ScreenshotTool`){
+        deleteUI $ScreenshotTool;}
+    if (`windowPref -exists $ScreenshotTool`) windowPref -remove $ScreenshotTool; //not the size of the last time
+    window -mxb 0 -rtf 1 -title "Screenshot Set Up Tool v1.210721" $ScreenshotTool;
+
+    columnLayout  -adjustableColumn true -columnAttach "both" 4;
+    rowLayout -nc 5 -adj 3;
+        text -w 50 -l "";
+        iconTextButton -h 28 -w 150 -st "iconAndTextHorizontal" -l "Collapse All" -i "syncOn.png" -c "CollapseAllCMD" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2];
+        text -w 1 -l "";
+        iconTextButton -h 28 -w 150 -st "iconAndTextHorizontal" -l "Refresh All" -i "syncOn.png" -c "SetupScreenshotTool" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2];
+        text -w 50 -l "";
+    setParent ..;
+    
+    //Screenshot
+    global int $highquality;
+    global int $hidetext;
+    frameLayout -bgc $gMAX_bgTertiary[0] $gMAX_bgTertiary[1] $gMAX_bgTertiary[2] -l "Screenshot Set Up" -cll 0 -cl 0 -cc "window -e -w 5 -h 5 $ScreenshotTool" SCreenshotFrame;
+        rowLayout -nc 2 -adj 1;
+            columnLayout  -adjustableColumn true -columnAttach "both" 4;
+                rowLayout -nc 2 -adj 2;
+                    text-label "Save Name: "; textField FileNameText;
+                setParent ..;
+                rowLayout -nc 8 -adj 5;
+                    text-label "Image Size: "; 
+                    intField -w 35 -min 1 ImageWidthField;
+                    iconTextButton -w 18 -h 18 -st "iconOnly" -i "syncOn.png" -c "SwapImageSizeCMD" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2];
+                    intField -w 35 -min 1 ImageHeightField; text -w 1 -label "";
+                    checkBox -v 1 -l "Anti-Aliasing" -onc "setAttr hardwareRenderingGlobals.multiSampleEnable 1" 
+                        -ofc "setAttr hardwareRenderingGlobals.multiSampleEnable 0" -bgc $gMAX_cCyanBg[0] $gMAX_cCyanBg[1] $gMAX_cCyanBg[2] AntiAliasingButton;
+                    checkBox -v 1 -l "AO" -onc "setAttr hardwareRenderingGlobals.ssaoEnable 1" 
+                        -ofc "setAttr hardwareRenderingGlobals.ssaoEnable 0" -bgc $gMAX_cCyanBg[0] $gMAX_cCyanBg[1] $gMAX_cCyanBg[2] AOButton;
+                setParent ..;
+                rowLayout -nc 8 -adj 1;
+                    text -w 1 -label "";
+                    checkBox -bgc $gMAX_cCyanBg[0] $gMAX_cCyanBg[1] $gMAX_cCyanBg[2] -v 1 -l "Hide Text When Screenshot" -onc "$hidetext = 1" -ofc "$hidetext = 0" PolyCountButton;
+                setParent ..;
+                text -h 10 - l "---------------------";
+                rowLayout -nc 2 -adj 2;
+                    checkBox -v 1 -l "Export to this file location /" 
+                        -onc "exportCheckBox1ONCMD" 
+                        -ofc "checkBox -e -v 1 exportCheckBox2; iconTextButton -e -en 1 ExportLocationButton" exportCheckBox1;
+                    textField -en 1 DefaultExportButton;
+                setParent ..;
+                rowLayout -nc 2 -adj 2;
+                    checkBox -v 0 -l "Export to: " 
+                        -onc "exportCheckBox2ONCMD"
+                        -ofc "checkBox -e -v 1 exportCheckBox1; iconTextButton -e -en 0 ExportLocationButton;" exportCheckBox2;
+                    iconTextButton -h 28 -en 0 -st "iconAndTextHorizontal" -i "SP_DirOpenIcon.png" -l "Choose your location" -c "ChooseLocationCMD" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] ExportLocationButton;
+                setParent ..;
+            setParent ..;
+            columnLayout  -adjustableColumn true -columnAttach "both" 4;
+                iconTextButton -w 100 -h 59 -st "iconAndTextVertical" -i "UVEditorSnapshot.png" -l "Screenshot" -c "ScreenshotCMD" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] ScreenshotButton; text -h 3 -l "";
+                iconTextButton -w 25 -h 23 -en 0 -st "iconAndTextHorizontal" -l "Open Folder" -i "SP_DirOpenIcon.png" -c "launch -dir $dirFinal;" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] OpenFolderButton;
+            setParent ..;
+        setParent ..;
+    setParent ..;
+    setParent ..;
+    
+    //Multi Angle: 4 copies of the model side by side, each turned a bit more
+    global float $multiAngleRotate;
+    global float $multiAngleDistance;
+    frameLayout -bgc $gMAX_bgTertiary[0] $gMAX_bgTertiary[1] $gMAX_bgTertiary[2] -l "Multi Angle" -cll 1 -cl 0 -cc "window -e -w 5 -h 5 $ScreenshotTool" MultiAngleFrame;
+        text -bgc $gMAX_cYellowBg[0] $gMAX_cYellowBg[1] $gMAX_cYellowBg[2] -fn "fixedWidthFont" -l "Select an Object/a Group first, then press Capture!";
+        rowLayout -nc 2 -adj 2;
+            columnLayout  -adjustableColumn true -columnAttach "both" 4;
+                floatFieldGrp -label "Distance each object: " multiAngleDistanceField;
+                floatFieldGrp -label "Rotate each object: " multiAngleRotateField;
+            setParent ..;
+            columnLayout  -adjustableColumn true -columnAttach "both" 4;
+            iconTextButton -fn "boldLabelFont" -w 150 -h 44 -st "iconAndTextVertical" -i "UVEditorSnapshot.png" -l "Capture Multi Angle" -c "MultiAngleCMD" -bgc $gMAX_cBlue[0] $gMAX_cBlue[1] $gMAX_cBlue[2];
+            setParent ..;
+        setParent ..;
+        rowLayout -nc 3 -adj 2;
+            text -w 50 -l "";
+            button -h 24 -l "Load / Remove Reference" -c "ShotReferenceCMD(0)" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2]
+                -ann "A file of yours (character, weapon...) next to the model for scale. Loaded: Capture Multi Angle takes one more image with it. Right click: another file";
+                popupMenu; menuItem -l "Choose another file..." -c "ShotReferenceCMD(1)";
+            text -w 50 -l "";
+        setParent ..;
+    setParent ..;
+    
+    //Weapon Views: 7 fixed views of a weapon, one image each
+    global float $weaponInput;
+    frameLayout -bgc $gMAX_bgTertiary[0] $gMAX_bgTertiary[1] $gMAX_bgTertiary[2] -l "Weapon Views" -cll 1 -cl 0 -cc "window -e -w 5 -h 5 $ScreenshotTool;" WeaponFrame;
+        columnLayout -adjustableColumn true;
+        frameLayout -bgc $gMAX_bgTertiary[0] $gMAX_bgTertiary[1] $gMAX_bgTertiary[2] -l "Advance Camera Option" -cll 1 -cl 1 -cc "window -e -w 5 -h 5 $ScreenshotTool;";
+            columnLayout -adjustableColumn true;
+                rowLayout -nc 4 -adj 2;
+                    text -l "" -w 8;
+                    columnLayout -adjustableColumn true;
+                        rowLayout -nc 3;
+                            iconTextButton -fn "tinyBoldLabelFont" -w 60 -h 40 -st "iconAndTextVertical" -i "hotkeyFieldSearch.png" -l "Zoom In"  -c "$weaponInput = -(`floatField -q -v WeaponInputField`); dolly -d $weaponInput persp;" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] AdjustButton1;
+                            iconTextButton -fn "tinyBoldLabelFont" -w 60 -h 40 -st "iconAndTextVertical" -i "moveUVUp.png" -l "Move Up"           -c "$weaponInput = `floatField -q -v WeaponInputField` /10;      track -u $weaponInput persp;" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] AdjustButton2;
+                            iconTextButton -fn "tinyBoldLabelFont" -w 60 -h 40 -st "iconAndTextVertical" -i "hotkeyFieldSearch.png" -l "Zoom Out" -c "$weaponInput = (`floatField -q -v WeaponInputField`);  dolly -d $weaponInput persp;" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] AdjustButton3;
+                        setParent ..;
+                        rowLayout -nc 3;
+                            iconTextButton -fn "tinyBoldLabelFont" -w 60 -h 40 -st "iconAndTextVertical" -i "moveUVLeft.png" -l "Move Left"   -c "$weaponInput = `floatField -q -v WeaponInputField` /10; track -l $weaponInput persp" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] AdjustButton4;
+                            iconTextButton -fn "tinyBoldLabelFont" -w 60 -h 40 -st "iconAndTextVertical" -i "moveUVDown.png" -l "Move Down"   -c "$weaponInput = `floatField -q -v WeaponInputField` /10; track -d $weaponInput persp;" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] AdjustButton5;
+                            iconTextButton -fn "tinyBoldLabelFont" -w 60 -h 40 -st "iconAndTextVertical" -i "moveUVRight.png" -l "Move Right" -c "$weaponInput = `floatField -q -v WeaponInputField` /10; track -r $weaponInput persp;" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] AdjustButton6;
+                        setParent ..;
+                    setParent ..;
+                    columnLayout -adjustableColumn true;
+                        rowLayout -nc 3;
+                            iconTextButton -fn "tinyBoldLabelFont" -w 60 -h 40 -st "iconAndTextVertical" -i "nudgeLeft.png" -l "Rotate Left"     -c "$weaponInput = `floatField -q -v WeaponInputField`;  tumble -aa $weaponInput persp" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] AdjustButton4;
+                            columnLayout -adjustableColumn true;
+                                iconTextButton -fn "tinyBoldLabelFont" -w 60 -h 40 -st "iconAndTextVertical" -i "nudgeUp.png" -l "Rotate Up"     -c "$weaponInput = `floatField -q -v WeaponInputField`;  tumble -ea $weaponInput persp;" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] AdjustButton2;
+                                text -l "" -h 2;
+                                iconTextButton -fn "tinyBoldLabelFont" -w 60 -h 40 -st "iconAndTextVertical" -i "nudgeDown.png" -l "Rotate Down" -c "$weaponInput = -`floatField -q -v WeaponInputField`; tumble -ea $weaponInput persp;" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] AdjustButton5;
+                            setParent ..;
+                            iconTextButton -fn "tinyBoldLabelFont" -w 60 -h 40 -st "iconAndTextVertical" -i "nudgeRight.png" -l "Rotate Right"   -c "$weaponInput = -`floatField -q -v WeaponInputField`; tumble -aa $weaponInput persp;" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] AdjustButton6;
+                        setParent ..;
+                    setParent ..;
+                    text -l "" -w 8;
+                setParent ..;
+                rowLayout -nc 4 -adj 4;
+                    text -label "Translate Value: " ;floatField WeaponInputField; text -w 25 -l "";
+                    optionMenu -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2]  -label "More Views: " -changeCommand "WeaponMoreViewCMD" WeaponMoreViewMenu;
+                        menuItem -label " Reset View";
+                        menuItem -label " In Game View";
+                        menuItem -label " In Game Aim View";
+                        menuItem -label " In Game Right View";
+                        menuItem -label " In Game Left View"; 
+                        
+                setParent ..;
+            setParent ..;
+        setParent ..;
+            rowLayout -nc 4 -adj 2;
+                text -l "" -w 50;
+                iconTextButton -fn "boldLabelFont" -w 100 -h 59 -st "iconAndTextVertical" -i "UVEditorSnapshot.png" -l "Capture Weapon Views" -c "WeaponCaptureCMD" -bgc $gMAX_cBlue[0] $gMAX_cBlue[1] $gMAX_cBlue[2];
+                iconTextButton -en 0 -w 100 -h 59 -st "iconAndTextVertical" -i "updateApp.png" -l "Update View" -c "WeaponUpdateViewCMD" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponUpdateButton;
+                text -l "" -w 50;
+            setParent ..;
+                rowLayout -nc 3 -adj 2;
+                columnLayout;
+                    iconTextButton -w 150 -h 60 -st "iconAndTextVertical" -l "Front - Up View" -c "viewWeaponCMD1" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponViewButton1; text -h 3 -l "";
+                    iconTextButton -w 150 -h 60 -st "iconAndTextVertical" -l "Right Side View" -c "viewWeaponCMD2" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponViewButton2; text -h 3 -l "";
+                    iconTextButton -w 150 -h 60 -st "iconAndTextVertical" -l "Front - Down View" -c "viewWeaponCMD3" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponViewButton3;
+                setParent ..;
+                iconTextButton -w 75 -h 186 -st "iconAndTextVertical" -l "Aim View" -c "viewWeaponCMD4" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponViewButton4;
+                columnLayout;
+                    iconTextButton -w 150 -h 60 -st "iconAndTextVertical" -l "Back - Up View" -c "viewWeaponCMD5" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponViewButton5; text -h 3 -l "";
+                    iconTextButton -w 150 -h 60 -st "iconAndTextVertical" -l "Left Side View" -c "viewWeaponCMD6" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponViewButton6; text -h 3 -l "";
+                    iconTextButton -w 150 -h 60 -st "iconAndTextVertical" -l "Back - Down View" -c "viewWeaponCMD7" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponViewButton7;
+                setParent ..;
+                setParent ..;
+            setParent ..;
+    setParent ..;
+    setParent ..;
+    
+    showWindow $ScreenshotTool;
+    
+    SetupScreenshotTool();
+}
+global proc SetupScreenshotTool(){
+    global float $gMAX_bgControl[];
+    //Export Location
+    
+    global string $scenePath;
+    global string $dirArrDefault[];
+    global string $dirDefault;
+    global string $dirFinal;
+    global string $dirSubFolder;   $dirSubFolder = "screenshot";
+    global string $imgFileName;
+    
+    global int $imageWidth;        $imageWidth = 1920;
+    global int $imageHeight;       $imageHeight = 1080;
+    global int $hidetext;          $hidetext = 1;
+    
+    global float $multiAngleRotate;   $multiAngleRotate = 90;
+    global float $multiAngleDistance; $multiAngleDistance = -1;
+    
+    global float $weaponInput;   $weaponInput = 2;
+    
+    GetHeadUpDisplayCMD();
+    WeaponCameraCreate();
+    
+    $scenePath = `file -q -sn`;
+    $dirDefault = "";           //an unsaved scene must not keep the folder of the scene before
+    $dirFinal = "";
+    $imgFileName = "untitled";
+    if($scenePath != ""){
+        $dirArrDefault = stringToStringArray($scenePath, "/");
+        $imgFileName = $dirArrDefault[(size($dirArrDefault)-1)];
+        string $buffer[];
+        tokenize $imgFileName "." $buffer;
+        $imgFileName = "";
+        for ($i = 0; $i <= (size($buffer)-2); $i++){
+            if($i > 0) $imgFileName = $imgFileName + ".";
+            $imgFileName = $imgFileName + $buffer[$i];
+        }
+        stringArrayRemoveAtIndex(size($dirArrDefault)-1, $dirArrDefault);
+        $dirDefault = stringArrayToString($dirArrDefault, "/");
+    }
+    if ($dirDefault != "" && `file -q -exists ($dirDefault + "/" + $dirSubFolder)` == 1) {
+        iconTextButton -e -en 1 OpenFolderButton;
+        $dirFinal = ($dirDefault + "/" + $dirSubFolder);
+    }
+    
+    textField -e -tx $imgFileName FileNameText;
+    intField -e -value $imageWidth ImageWidthField;
+    intField -e -value $imageHeight ImageHeightField;
+    textField -e -tx $dirSubFolder DefaultExportButton;
+    floatFieldGrp -e -value1 $multiAngleDistance multiAngleDistanceField;
+    floatFieldGrp -e -value1 $multiAngleRotate multiAngleRotateField;
+    floatField -e -v $weaponInput WeaponInputField;
+    
+    setAttr hardwareRenderingGlobals.multiSampleEnable 1;
+    setAttr hardwareRenderingGlobals.ssaoEnable 1;
+    //grid -tgl 0;
+    
+    window -e -w 150 -h 5 ScreenshotTool;
+}
+
+global proc CollapseAllCMD(){
+    frameLayout -e -cl 1 MultiAngleFrame;
+    frameLayout -e -cl 1 WeaponFrame;
+    window -e -w 150 -h 5 ScreenshotTool;
+}
+
+global proc SwapImageSizeCMD(){
+    global int $imageWidth;
+    global int $imageHeight;
+    
+    int $tempW = `intField -q -v ImageWidthField`;
+    int $tempH = `intField -q -v ImageHeightField`;
+    
+    intField -e -w 50 -value $tempH ImageWidthField;
+    $imageWidth = $tempH;
+    intField -e -w 50 -value $tempW ImageHeightField;
+    $imageHeight = $tempW;
+}
+
+global proc exportCheckBox1ONCMD(){
+    global string $dirDefault;
+    global string $dirFinal;
+    global string $dirSubFolder;
+    
+    checkBox -e -v 0 exportCheckBox2;
+    iconTextButton -e -en 0 ExportLocationButton;
+    iconTextButton -e -en 1 ScreenshotButton;
+    if ($dirDefault != "" && `file -q -exists ($dirDefault + "/" + $dirSubFolder)` == 1) {
+        iconTextButton -e -en 1 OpenFolderButton;
+        $dirFinal = ($dirDefault + "/" + $dirSubFolder);
+    }
+}
+global proc exportCheckBox2ONCMD(){
+    checkBox -e -v 0 exportCheckBox1; 
+    iconTextButton -e -en 1 ExportLocationButton; 
+    if(`iconTextButton -q -l ExportLocationButton` == "Choose your location") 
+        iconTextButton -e -en 0 OpenFolderButton;
+    else iconTextButton -e -en 1 OpenFolderButton;
+}
+global proc ChooseLocationCMD(){
+    global string $dirOpt;
+    global string $dirDefault;
+    string $temp[];
+    if(`iconTextButton -q -l ExportLocationButton` ==  "Choose your location"){
+        $temp = `fileDialog2 -fm 2 -ds 1 -dir $dirDefault`;
+    } else $temp = `fileDialog2 -fm 2 -ds 1`;
+    
+    $dirOpt = stringArrayToString($temp, "");
+    if ($dirOpt != ""){
+        iconTextButton -e -l $dirOpt ExportLocationButton;
+        iconTextButton -e -en 1 ScreenshotButton;
+        iconTextButton -e -en 1 OpenFolderButton;
+    }else {
+        iconTextButton -e -l "Choose your location" ExportLocationButton;
+        iconTextButton -e -en 0 ScreenshotButton;
+        iconTextButton -e -en 0 OpenFolderButton;
+    }
+    window -e -w 150 -h 5 ScreenshotTool;
+}
+//Folder of the images ($dirFinal, made when missing). 0 = not known yet
+global proc int ScreenshotFolderCMD(){
+    global string $dirDefault;
+    global string $dirOpt;
+    global string $dirFinal;
+    global string $dirSubFolder;
+    $dirSubFolder = `textField -q -tx DefaultExportButton`;
+    if (`checkBox -q -v exportCheckBox1` == 1){
+        if ($dirDefault == ""){
+            warning "Save the scene and press Refresh All, or tick Export to and choose a folder.";
+            return 0;
+        }
+        $dirFinal = ($dirDefault + "/" + $dirSubFolder);
+        sysFile -makeDir $dirFinal; // Create Screenshot folder
+    }else {
+        $dirFinal = $dirOpt;
+        if ($dirFinal == ""){
+            warning "Choose a folder for the images first.";
+            return 0;
+        }
+    }
+    return 1;
+}
+global proc ScreenshotCMD(){
+    global string $imgFileName;
+    global string $dirFinal;
+    global int $imageWidth;
+    global int $imageHeight;
+    global int $hidetext;
+    if (!ScreenshotFolderCMD()) return;
+    $imgFileName = `textField -q -tx FileNameText`;     //Save Name, as typed
+    GetHeadUpDisplayCMD();
+    if($hidetext == 1) HideTextCMD;
+    
+    $imageWidth = `intField -q -v ImageWidthField`;
+    $imageHeight = `intField -q -v ImageHeightField`;
+    
+    for( $i=1; $i<1000; $i++){
+        if(`file -q -exists ($dirFinal + "/" + $imgFileName + "_" + $i + ".jpg")` == 0){
+            string $JPGExportPath = ($dirFinal + "/" + $imgFileName + "_" + $i + ".jpg");
+            setAttr "defaultRenderGlobals.imageFormat" 8;
+            playblast -st 1 -et 1 -v 0 -fmt "image" -qlt 100 -p 100 -w $imageWidth -h $imageHeight -fp 0 -cf $JPGExportPath;    
+            break;
+        }
+    }
+    iconTextButton -e -en 1 OpenFolderButton;
+    if($hidetext == 1) ShowTextCMD;
+}
+
+
+global proc MultiAngleCMD(){
+    global float $multiAngleRotate;
+    global float $multiAngleDistance;
+    $multiAngleRotate = `floatFieldGrp -q -v1 multiAngleRotateField`;
+    $multiAngleDistance = `floatFieldGrp -q -v1 multiAngleDistanceField`;
+    global string $multiAngleObject[];
+    global string $dirFinal;
+    
+    $multiAngleObject = `ls -sl`;
+    if (size($multiAngleObject) == 0){
+        if (!`objExists GRP_GEO`){
+            warning "Select an object or a group first.";
+            return;
+        }
+        $multiAngleObject[0] = "GRP_GEO";
+        select "GRP_GEO";
+    }
+    if (!ScreenshotFolderCMD()) return;
+    for ($i=1; $i<4; $i++){
+        duplicate $multiAngleObject[$i-1];
+        string $tempObj[];
+        $tempObj = `ls -sl`;
+        $multiAngleObject[$i] = $tempObj[0];
+        move -r 0 0 $multiAngleDistance $multiAngleObject[$i];
+        rotate -r -os -fo 0 $multiAngleRotate 0 $multiAngleObject[$i];
+    }
+    //duplicate -rr; scale -r 1 1 1; rotate -r 30 0 0; move -r 1 0 0;
+    //for ($i=1; $i<3; ++$i) duplicate -rr -st;
+    
+    //Screen Shot 4 Views
+    int $withReference = `objExists SHOT_REFRN`;
+    if ($withReference) file -rr -rfn SHOT_REFRN;
+    select -cl;
+    CheckWeaponCameraCMD;
+    viewPlace -o persp;
+    camera -e -rotation 0 90 0 "persp";
+    viewFit;
+    ScreenshotCMD;
+    viewPlace -p persp;
+    setAttr "persp.focalLength" 35;
+    MultiAngleDeleteCMD;
+    
+    //One more with the reference, when it was loaded
+    if ($withReference){
+        ShotReferenceLoadCMD();
+        select -cl;
+        camera -e -rotation -5.74 -213.8 0 "persp";
+        viewFit;
+        ScreenshotCMD;
+    }
+    setAttr "persp.focalLength" 35;
+    launch -dir $dirFinal;
+    viewFit;
+}
+
+global proc MultiAngleDeleteCMD(){
+    global string $multiAngleObject[];
+    for ($i=1; $i<4; $i++) delete $multiAngleObject[$i];
+}
+//REFERENCE FILE next to the model, for scale. Its path is kept on this PC only (optionVar MAX_ShotReference).
+global proc ShotReferenceLoadCMD(){
+    string $path = `optionVar -q "MAX_ShotReference"`;
+    if (`gmatch (tolower($path)) "*.fbx"` && !`pluginInfo -q -loaded fbxmaya`) loadPlugin fbxmaya;
+    file -r -ns "SHOT_REF" $path;     //its node: SHOT_REFRN
+}
+//$choose 1 = pick another file. Else: loaded -> removed, not loaded -> loaded (asks for the file the first time)
+global proc ShotReferenceCMD(int $choose){
+    int $loaded = `objExists SHOT_REFRN`;
+    string $path = `optionVar -q "MAX_ShotReference"`;
+    if ($choose || (!$loaded && !`filetest -f $path`)){
+        string $picked[] = `fileDialog2 -fm 1 -ds 1 -cap "Reference file" -ff "Maya, FBX, OBJ (*.ma *.mb *.fbx *.obj)"`;
+        if (size($picked) == 0) return;
+        optionVar -sv "MAX_ShotReference" $picked[0];
+        $choose = 1;
+    }
+    string $models[] = `ls -sl -l`;       //both lines below drop the selection
+    if ($loaded) file -rr -rfn SHOT_REFRN;
+    if ($choose || !$loaded) ShotReferenceLoadCMD();
+    if (size($models) > 0) $models = `ls -l $models`;        //what is still there
+    if (size($models) > 0) select -r $models;
+}
+
+global proc WeaponCameraCreate(){
+    global matrix $weaponViewRot[7] [3];
+    global matrix $weaponViewPos[7] [3];
+    matrix $weaponViewRot [7] [3] = << 22.5, 45, 0;     //rotate 1
+                                   0, 90, 0;        //rotate 2
+                                  -22.5, 45, 0;     //rotate 3
+                                   170, 0, -180;    //rotate 4
+                                  -22.5, 225, 0;   //rotate 5
+                                   0, -90, 0;       //rotate 6
+                                   22.5, 225, 0>>; //rotate 7
+    matrix $weaponViewPos [7] [3] = <<0, 0, 0;         //position 1
+                                  0, 0, 0;         //position 2
+                                  0, 0, 0;         //position 3
+                                  0, 7, -12.2;     //position 4
+                                  0, 0, 0;         //position 5
+                                  0, 0, 0;         //position 6
+                                  0, 0, 0>>;       //position 7
+}
+
+global proc WeaponUpdateViewCMD(){
+    global matrix $weaponViewRot [7] [3];
+    global matrix $weaponViewPos [7] [3];
+    global int $weaponView;
+    float $tempR[];
+    float $tempP[];
+    string $tempButton;  $tempButton = ("WeaponViewButton" + $weaponView);
+    $tempR = `camera -q -rotation persp`;
+    $tempP = `camera -q -position persp`;
+    for ($i=0; $i<3; $i++){
+        $weaponViewRot[$weaponView-1][$i] = $tempR[$i];
+        $weaponViewPos[$weaponView-1][$i] = $tempP[$i];
+    }
+    iconTextButton -e -i "confirm.png" $tempButton;
+}
+
+global proc WeaponCaptureCMD(){
+    global string $dirFinal;
+    if (!ScreenshotFolderCMD()) return;
+    viewWeaponCMD1; ScreenshotCMD;
+    viewWeaponCMD2; ScreenshotCMD;
+    viewWeaponCMD3; ScreenshotCMD;
+    
+    viewWeaponCMD4;
+    SwapImageSizeCMD;
+    setAttr "persp.focalLength" 110;
+    ScreenshotCMD;
+    SwapImageSizeCMD;
+    
+    viewWeaponCMD5; ScreenshotCMD;
+    viewWeaponCMD6; ScreenshotCMD;
+    viewWeaponCMD7; ScreenshotCMD;
+    
+    launch -dir $dirFinal;
+}
+
+
+
+global proc CheckWeaponCameraCMD(){
+    string $allCameras[] = `listCameras`;
+    hide $allCameras;
+    setAttr "persp.focalLength" 35;
+    lookThru "persp";
+    viewPlace -p persp;
+}
+global proc viewWeaponCMD(){
+    global float $gMAX_bgControl[], $gMAX_cActive[], $gMAX_cYellowBg[];
+    global matrix $weaponViewRot [7] [3];
+    global matrix $weaponViewPos [7] [3];
+    global int $weaponView;
+    
+    
+    string $tempButton;  $tempButton = ("WeaponViewButton" + $weaponView);
+    
+    iconTextButton -e -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponViewButton1;
+    iconTextButton -e -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponViewButton2;
+    iconTextButton -e -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponViewButton3;
+    iconTextButton -e -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponViewButton4;
+    iconTextButton -e -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponViewButton5;
+    iconTextButton -e -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponViewButton6;
+    iconTextButton -e -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] WeaponViewButton7;
+    
+    CheckWeaponCameraCMD();
+    iconTextButton -e -en 1 WeaponUpdateButton;
+    
+    camera -e -rotation $weaponViewRot[$weaponView-1][0] $weaponViewRot[$weaponView-1][1] $weaponViewRot[$weaponView-1][2] "persp";
+    float $tempP[];
+    if ($weaponViewPos[$weaponView-1][0] == 0 && $weaponViewPos[$weaponView-1][1] == 0 && $weaponViewPos[$weaponView-1][2] == 0){
+        viewFit;
+        $tempP = `camera -q -p persp`;
+        for ($i=0; $i<3; $i++){
+            $weaponViewPos[$weaponView-1][$i] = $tempP[$i];
+        }
+    }else camera -e -position $weaponViewPos[$weaponView-1][0] $weaponViewPos[$weaponView-1][1] $weaponViewPos[$weaponView-1][2]  "persp";
+    iconTextButton -e -bgc $gMAX_cActive[0] $gMAX_cActive[1] $gMAX_cActive[2] $tempButton;
+    
+    
+    
+    string $weaponViewName[] = {"Front - Up View", "Right Side View", "Front - Down View", "Aim View", "Back - Up View", "Left Side View", "Back - Down View"};
+    //string $templabel; $templabel = ("Update\n" + $weaponViewName[$weaponView-1]);
+    iconTextButton -e -bgc $gMAX_cYellowBg[0] $gMAX_cYellowBg[1] $gMAX_cYellowBg[2] -l $weaponViewName[$weaponView-1] WeaponUpdateButton;
+}
+global proc viewWeaponCMD1(){    global int $weaponView; $weaponView=1 ;viewWeaponCMD();}
+global proc viewWeaponCMD2(){    global int $weaponView; $weaponView=2 ;viewWeaponCMD();}
+global proc viewWeaponCMD3(){    global int $weaponView; $weaponView=3 ;viewWeaponCMD();}
+global proc viewWeaponCMD4(){    global int $weaponView; $weaponView=4 ;viewWeaponCMD();}
+global proc viewWeaponCMD5(){    global int $weaponView; $weaponView=5 ;viewWeaponCMD();}
+global proc viewWeaponCMD6(){    global int $weaponView; $weaponView=6 ;viewWeaponCMD();}
+global proc viewWeaponCMD7(){    global int $weaponView; $weaponView=7 ;viewWeaponCMD();}
+
+global proc WeaponMoreViewCMD(){
+    CheckWeaponCameraCMD();
+    lookThru "persp";
+    viewPlace -p persp;
+    string $tempView;
+    $tempView = `optionMenu -q -v WeaponMoreViewMenu`;
+    if ($tempView == " Reset View"){
+        GoToDefaultView;
+        viewFit;
+    }else if ($tempView == " In Game View"){
+        setAttr "persp.focalLength" 25;
+        camera -e -position 2.65 6.13 -4.234 "persp"; 
+        camera -e -rotation 175 10 175 "persp";
+    }else if ($tempView == " In Game Aim View"){
+        setAttr "persp.focalLength" 25;
+        camera -e -position 0 6 -2.862 "persp"; 
+        camera -e -rotation 175 0 180 "persp";
+    }else if ($tempView == " In Game Right View"){
+        setAttr "persp.focalLength" 25;
+        camera -e -position 12.734 1.813 -4.72 "persp"; 
+        camera -e -rotation -41.633 151.774 -66.074 "persp";
+    }else if ($tempView == " In Game Left View"){
+        setAttr "persp.focalLength" 25;
+        camera -e -position -6.053 9.408 -7.251 "persp"; 
+        camera -e -rotation 152.244 18.455 -114.671 "persp";
+    }
+}
+
+global proc ToggleCMD(int $temptoggle){
+    if     ($temptoggle == 0)  ToggleAnimationDetails;        //Animation Details
+    else if($temptoggle == 1)  ToggleCameraNames;             //Camera Names
+    else if($temptoggle == 2)  ToggleCapsLockDisplay;         //Caps Lock
+    else if($temptoggle == 3)  ToggleCurrentContainerHud;     //Current Asset
+    else if($temptoggle == 4)  ToggleCurrentFrame;            //Current Frame
+    //if($temptoggle == 5]; //Evaluation
+    else if($temptoggle == 6)  ToggleFocalLength;             //Focal Length
+    else if($temptoggle == 7)  ToggleFrameRate;               //Frame Rate
+    else if($temptoggle == 8)  ToggleHikDetails;              //HIK Details
+    else if($temptoggle == 9)  ToggleMaterialLoadingDetailsVisibility;  //Material Loading Details
+    else if($temptoggle == 10) ToggleObjectDetails;           //Objects Details
+    else if($temptoggle == 11) ToggleOriginAxis;              //Origin Axis
+    else if($temptoggle == 12) ToggleParticleCount;           //Particle Count
+    else if($temptoggle == 13) TogglePolyCount;               //Poly Count
+    else if($temptoggle == 14) ToggleSceneTimecode;           //Screne Timecode
+    else if($temptoggle == 15) ToggleSelectDetails;           //Select Details
+    else if($temptoggle == 16) ToggleSymmetryDisplay;         //Symmetry
+    else if($temptoggle == 17) ToggleViewAxis;                //View Axis
+    else if($temptoggle == 18) ToggleViewportRenderer;        //Viewport Renderer
+    else if($temptoggle == 19) ToggleXGenDisplayHUD;          //XGen Info  
+}
+global proc GetHeadUpDisplayCMD(){
+    global string $headUpQuery[] = {"animationDetailsVisibility", "cameraNamesVisibility"      , "capsLockVisibility"     , "currentContainerVisibility", "currentFrameVisibility",
+                                    ""                          , "focalLengthVisibility"      , "frameRateVisibility"    , "hikDetailsVisibility"      , "materialLoadingDetailsVisibility",
+                                    "objectDetailsVisibility"   , ""                           , "particleCountVisibility", "polyCountVisibility"       , "sceneTimecodeVisibility" ,
+                                    "selectDetailsVisibility"   , "symmetryVisibility"         , "viewAxisVisibility"     , "viewportRendererVisibility", "xgenHUDVisibility"};
+    global int $headUpDisplayInt[];
+    for ($i=0; $i<20; $i++){
+        if ($i != 5 || $i != 11){
+            $headUpDisplayInt[$i] = `optionVar -q $headUpQuery[$i]`;
+        }
+    }
+    //$headUpDisplayInt[5]; //Evaluation
+    $headUpDisplayInt[11] = `toggleAxis -q -o`;
+}
+global proc HideTextCMD(){
+    global string $headUpQuery[];
+    global int $headUpDisplayInt[];
+    for ($i=0; $i<20; $i++){
+        if ($i != 5){
+            if($headUpDisplayInt[$i]  == 1)
+            ToggleCMD($i);
+        }
+    }    
+}
+global proc ShowTextCMD(){
+    global int $headUpDisplayInt[];
+    global string $headUpQuery[];
+    for ($i=0; $i<20; $i++){
+        if ($i != 5 || $i != 11){
+            if($headUpDisplayInt[$i] != `optionVar -q $headUpQuery[$i]`)
+            ToggleCMD($i);
+        }
+    }    
+    if($headUpDisplayInt[11] != `toggleAxis -q -o`) ToggleOriginAxis; //Origin Axis   
+}

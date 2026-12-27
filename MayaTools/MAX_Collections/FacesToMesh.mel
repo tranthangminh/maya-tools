@@ -1,0 +1,57 @@
+//MAX Collections - the selected faces as a new mesh: Clone leaves them on the object too, Detach ($cut) takes
+//them off it. Faces of several objects: one new mesh each. An object selected last, after the faces: the new
+//meshes go under it. The new meshes end selected.
+global proc MAX_FacesToMeshCMD(int $cut)
+{
+    string $say = $cut ? "Detach: " : "Clone: ";
+    string $faces[] = `filterExpand -ex 0 -sm 34 -fp 1`;
+    if (!size($faces))
+    {
+        warning ($say + "select faces.");
+        return;
+    }
+    string $picked[] = `ls -sl -l`;
+    string $under = $picked[size($picked) - 1];
+    if (`gmatch $under "*.*"` || `nodeType $under` != "transform") $under = "";
+    string $objects[], $new[];
+    for ($f in $faces) $objects[size($objects)] = `match "^[^.]*" $f`;
+    $objects = `stringArrayRemoveDuplicates $objects`;
+    for ($o in $objects)
+    {
+        string $parts[], $kept[];
+        for ($f in $faces)
+            if (`match "^[^.]*" $f` == $o) $parts[size($parts)] = `match "[.].*$" $f`;
+        string $object = $o;
+        if (`nodeType $o` == "mesh")
+        {
+            string $parent[] = `listRelatives -p -f $o`;
+            $object = $parent[0];
+        }
+        string $mine[];
+        for ($p in $parts) $mine[size($mine)] = $object + $p;
+        int $all[] = `polyEvaluate -f $object`;
+        string $flat[] = `ls -fl $mine`;
+        int $whole = (size($flat) == $all[0]);
+        if ($cut && $whole)
+        {
+            warning ($say + "every face of " + $object + " is selected, it stays as it is.");
+            continue;
+        }
+        string $copy[] = `duplicate -rr $object`;
+        $copy = `ls -l $copy[0]`;
+        string $children[] = `listRelatives -c -f -type "transform" $copy[0]`;
+        if (size($children)) delete $children;
+        if (!$whole)
+        {
+            for ($p in $parts) $kept[size($kept)] = $copy[0] + $p;
+            select -r ($copy[0] + ".f[*]");
+            select -d $kept;
+            delete;
+        }
+        if ($cut) delete $mine;
+        if ($under != "" && $under != $object) $copy = `parent $copy[0] $under`;
+        $copy = `ls -l $copy[0]`;
+        $new[size($new)] = $copy[0];
+    }
+    if (size($new)) select -r $new;
+}

@@ -1,0 +1,236 @@
+//MAX Collections - Setup tab. Part of the library (procedures, plus a run-alone line at the end): MAX_CollectionsLib.mel
+//sources this file, MAXCollectionsUI calls MAX_SetupTabUI() inside the main tab layout.
+//Sub tabs Start / Attribute Editor / HUD. The buttons' commands are in MAX_Collections_SetupCmd.mel; the
+//MAX_Load*CMD procedures below fill the tab with the scene's state (MAXCollectionsLoadCMD).
+
+global proc MAX_SetupTabUI()
+{
+    global float $gMAX_bgControl[], $gMAX_headerSetup[], $gMAX_bgTertiary[]; //theme colours (MAX_Collections_Theme.mel)
+    columnLayout -w 275 -adj 1 Setup;
+        string $tabStrip1 = `setParent -q`;
+        separator -style "none" -h 13; //room for the color strip
+        catch(maxColumnLayout($tabStrip1, "-topStrip cBlue")); //tab color strip, stays on top while scrolling
+        ////////////////////////////////////////////////////////
+            string $eqCheckRow = `formLayout`;
+                iconTextButton -h 30 -style "iconAndTextHorizontal" -c "preferencesWnd \"filesprojects\"" AutoSaveButton;
+                iconTextButton -h 30 -style "iconAndTextHorizontal" -c "preferencesWnd \"Undo\"" UndoLimitButton;
+            setParent ..; maxFormLayout($eqCheckRow, "-columns 2");
+        ////////////////////////////////////////////////////////
+        //Sub tabs (switch tabs), the last opened one is remembered
+        separator -h 20 -style "in"; //divider above the sub tabs
+        tabLayout -sc "MAX_SubTabChangedCMD(\"MAX_SetupSubTabs\")" MAX_SetupSubTabs;
+        columnLayout -adj 1;
+            string $eqStartRow = `formLayout`;
+                iconTextButton -h 50 -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] -style "iconAndTextHorizontal" -l "Color\nManagement" -c "SETUP_ColorManagementCMD" ColorManagementButton;
+                iconTextButton -h 50 -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] -i1 "menuIconModify.png" -style "iconAndTextHorizontal" -l "Axis" -c "SETUP_AxisUpCMD" AxisButton;
+            setParent ..; maxFormLayout($eqStartRow, "-columns 2");
+            frameLayout -l "Working Unit" -bgc $gMAX_headerSetup[0] $gMAX_headerSetup[1] $gMAX_headerSetup[2];
+                rowLayout -nc 2 -adj 1;
+                    columnLayout -adj 1 -ann "Click to change your Working Unit";
+                        columnLayout -rowSpacing 1;
+                        rowLayout -numberOfColumns 4 -columnWidth4 40 40 40 40 -columnAttach 1 "left" 0 -columnAttach 2 "left" 0 -columnAttach 3 "left" 0 -columnAttach 4 "left" 0;
+                            button -w 39 -h 24 -l "mm"    -c "SETUP_ChangeUnitCMD(\"mm\")" CurrentUnitmmButton;		button -w 39 -h 24 -l "cm"   -c "SETUP_ChangeUnitCMD(\"cm\")" CurrentUnitcmButton;
+                            button -w 39 -h 24 -l "meter" -c "SETUP_ChangeUnitCMD(\"m\")"  CurrentUnitmButton;        button -w 39 -h 24 -l "km"   -c "SETUP_ChangeUnitCMD(\"km\")" CurrentUnitkmButton;
+                        setParent ..;
+                        rowLayout -numberOfColumns 4 -columnWidth4 40 40 40 40 -columnAttach 1 "left" 0 -columnAttach 2 "left" 0 -columnAttach 3 "left" 0 -columnAttach 4 "left" 0;
+                            button -w 39 -h 24 -l "inch"  -c "SETUP_ChangeUnitCMD(\"in\")" CurrentUnitinButton;		button -w 39 -h 24 -l "foot" -c "SETUP_ChangeUnitCMD(\"ft\")" CurrentUnitftButton;
+                            button -w 39 -h 24 -l "yard"  -c "SETUP_ChangeUnitCMD(\"yd\")" CurrentUnitydButton;		button -w 39 -h 24 -l "mile" -c "SETUP_ChangeUnitCMD(\"mi\")" CurrentUnitmiButton;
+                        setParent ..;
+                        setParent ..; //end button rows
+                    setParent ..;
+                    rowLayout -nc 2 -adj 1;
+                        button -w 55 -h 49 -l "Reset\nGrid" -c "SETUP_ResetGridCMD" ResetViewButton;
+                        iconTextButton -align "right" -w 25 -h 49 -c "GridOptions;" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] -style "iconOnly" -i "shelfOptions.png" -ann "Grid Options";
+                    setParent ..;
+                setParent ..;
+            setParent ..;
+            frameLayout -l "Background Color" -bgc $gMAX_headerSetup[0] $gMAX_headerSetup[1] $gMAX_headerSetup[2];
+                columnLayout -adj 1 -rowSpacing 4;
+                    //3 modes; only the page of the mode shows, the 3 pages are one height (the tab never jumps)
+                    string $bgModes = `formLayout`;
+                        button -h 26 -l "Maya Default" -c "SETUP_BGMayaDefaultCMD" -ann "Maya's own colours, each click the next: black, grey, light grey, default gradient (as Alt+B)" SETUP_BGMayaBT;
+                        button -h 26 -l "Solid" -c "SETUP_BGModeCMD(\"solid\")" -ann "One colour" SETUP_BGSolidBT;
+                        button -h 26 -l "Gradient" -c "SETUP_BGModeCMD(\"gradient\")" -ann "Top to bottom gradient" SETUP_BGGradientBT;
+                    setParent ..; maxFormLayout($bgModes, "-columns 3");
+                    formLayout -h 64 SETUP_BGPagesFL;
+                        //Maya Default: its 4 colours in the order the button goes through them, the one on now marked
+                        columnLayout -rowSpacing 2 SETUP_BGMayaPage;
+                            rowLayout -nc 4 -cw4 34 34 34 34;
+                                for ($i = 0; $i < 4; $i++){
+                                    float $c[] = SETUP_BGMayaColors($i);
+                                    MAXUVC_Swatch(("bg_mayaColor" + $i), ($i == 3) ? 3 : 0, $c, ("SETUP_BGMayaSetCMD(" + $i + ")"), "Maya default background");
+                                }
+                            setParent ..;
+                            rowLayout -nc 4 -cw4 34 34 34 34;
+                                for ($i = 0; $i < 4; $i++) text -w 32 -l "" -al "center" ("SETUP_BGMayaMark" + $i);
+                            setParent ..;
+                        setParent ..;
+                        rowLayout -nc 2 -adj 1 SETUP_BGSolidPage;
+                            button -h 64 -bgc 0.2 0.2 0.3 -l "Change\nBG color" -c "SETUP_BackgroundColorCMD; displayPref -displayGradient false" OptionalBackgroundButton;
+                            gridLayout -columnsResizable 0 -numberOfColumns 4 -cellWidthHeight 34 32;
+                                button -w 30 -h 30 -bgc 1 0 0 -l "" -c "displayRGBColor \"background\" 1 0 0; SETUP_ChangeButtonColorCMD(); displayPref -displayGradient false;";
+                                button -w 30 -h 30 -bgc 0 1 0 -l "" -c "displayRGBColor \"background\" 0 1 0; SETUP_ChangeButtonColorCMD(); displayPref -displayGradient false;";
+                                button -w 30 -h 30 -bgc 0 0 1 -l "" -c "displayRGBColor \"background\" 0 0 1; SETUP_ChangeButtonColorCMD(); displayPref -displayGradient false;";
+                                button -w 30 -h 30 -bgc 1 1 1 -l "" -c "displayRGBColor \"background\" 1 1 1; SETUP_ChangeButtonColorCMD(); displayPref -displayGradient false;";
+                                button -w 30 -h 30 -bgc 0 1 1 -l "" -c "displayRGBColor \"background\" 0 1 1; SETUP_ChangeButtonColorCMD(); displayPref -displayGradient false;";
+                                button -w 30 -h 30 -bgc 1 0 1 -l "" -c "displayRGBColor \"background\" 1 0 1; SETUP_ChangeButtonColorCMD(); displayPref -displayGradient false;";
+                                button -w 30 -h 30 -bgc 1 1 0 -l "" -c "displayRGBColor \"background\" 1 1 0; SETUP_ChangeButtonColorCMD(); displayPref -displayGradient false;";
+                                button -w 30 -h 30 -bgc 0 0 0 -l "" -c "displayRGBColor \"background\" 0 0 0; SETUP_ChangeButtonColorCMD(); displayPref -displayGradient false;";
+                            setParent ..;
+                        setParent ..;
+                        //Top / Bot, swap, then the 8 colours (4 over 4, as the Solid page) and the 4 pairs on the right
+                        rowLayout -nc 4 -adj 1 -cat 4 "left" 6 SETUP_BGGradientPage;
+                            columnLayout -adj 1 -rowSpacing 4;
+                                button -h 30 -l "Top" -c "SETUP_BackgroundColorTopCMD; displayPref -displayGradient true" BackgroundTopButton;
+                                button -h 30 -l "Bot" -c "SETUP_BackgroundColorBotCMD; displayPref -displayGradient true" BackgroundBottomButton;
+                            setParent ..;
+                            iconTextButton -w 22 -h 64 -st "iconOnly" -i "syncOn.png" -ann "Swap top and bottom" -c "SETUP_SwapBGColorCMD; displayPref -displayGradient true";
+                           int $gradFrom[] = {0, 8};
+                            int $gradCols[] = {4, 2};
+                            for ($k = 0; $k < 2; $k++){
+                                gridLayout -columnsResizable 0 -numberOfColumns $gradCols[$k] -cellWidthHeight 34 32;
+                                    for ($i = $gradFrom[$k]; $i < $gradFrom[$k] + $gradCols[$k] * 2; $i++){
+                                        float $c[] = SETUP_BGGradientPreset($i);
+                                        //the same button as the Solid ones, painted with a gradient (an icon button
+                                        //always draws its picture 2 px smaller than the cell: gaps between the swatches)
+                                        string $b = `button -w 30 -h 30 -l "" -c ("SETUP_GradientPresetCMD(" + $i + ")")`;
+                                        SETUP_GradientButtonLook($b, $c);
+                                    }
+                                setParent ..;
+                            }
+                        setParent ..;
+                    setParent ..;
+                    string $bgPages[] = {"SETUP_BGMayaPage", "SETUP_BGSolidPage", "SETUP_BGGradientPage"};
+                    for ($page in $bgPages)
+                        formLayout -e -af $page "top" 0 -af $page "left" 0 -af $page "right" 0 -af $page "bottom" 0 SETUP_BGPagesFL;
+                setParent ..;
+            setParent ..;
+            frameLayout -l "Camera" -bgc $gMAX_headerSetup[0] $gMAX_headerSetup[1] $gMAX_headerSetup[2];
+                iconTextButton -h 30 -l "Reset Camera Transform" -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2] -st "textOnly" -i "" -c "SETUP_ResetCamera";
+                rowLayout -nc 3 -adj 2;
+                    text -w 40 -l "Focal\nLength";
+                    optionMenu -h 30 -changeCommand "SETUP_FocalLengthCMD()" FocalLengthOptionMenu;
+                        menuItem -l " Default (35mm)";
+                        menuItem -l " CUSTOM";
+                        menuItem -l " Fish Eyes(9mm)";
+                        menuItem -l " Ultra Wide (16mm)";
+                        menuItem -l " Human (22mm)";
+                        menuItem -l " Portrait (50mm)";
+                        menuItem -l " Portrait (85mm)";
+                        menuItem -l " Portrait (135mm)";
+                    floatField -vis 0 -h 30 -w 1 -v 35 -min 2.5 -max 3500 -cc "SETUP_FocalLengthCMD()" FocalFloatField;
+                setParent ..;
+                rowColumnLayout -nc 2 -adj 2;
+                    text -w 80 -l "Near Clip Plane";
+                    floatField -cc "SETUP_UpdateClipPlaneCMD;" NearClipPlaneField;
+                    text -w 80 -l "Far Clip Plane";
+                    floatField -cc "SETUP_UpdateClipPlaneCMD;" FarClipPlaneField;
+                setParent ..;
+            setParent ..;
+        setParent ..;
+        ////////////////////////////////////////////////////////
+        /*$gMAX_setup_FrameLayout[3] = `frameLayout -cll 1 -l "Auto Assign Textures" -bgc $gMAX_FrameColor[0] $gMAX_FrameColor[1] $gMAX_FrameColor[2]
+        -cl $gMAX_set_CollapseFrame[3] -cc "optionVar -intValue \"set_CollapseFrame3\" 1;" -ec "SETUP_UpdatePreviewNameCMD; optionVar -intValue \"set_CollapseFrame3\" 0;"`;
+        setParent ..;*/
+        /*////////////////////////////////////////////////////////
+        $gMAX_setup_FrameLayout[4] = `frameLayout -cll 1 -l "Export" -bgc $gMAX_bgTertiary[0] $gMAX_bgTertiary[1] $gMAX_bgTertiary[2]
+        -cl $gMAX_set_CollapseFrame[4] -cc "optionVar -intValue \"set_CollapseFrame4\" 1;" -ec "optionVar -intValue \"set_CollapseFrame4\" 0;"`;
+        setParent ..;*/
+        ////////////////////////////////////////////////////////
+        /*$gMAX_setup_FrameLayout[4] = `frameLayout -cll 1 -l "Screenshot" -bgc $gMAX_FrameColor[0] $gMAX_FrameColor[1] $gMAX_FrameColor[2]
+        -cl $gMAX_set_CollapseFrame[4] -cc "optionVar -intValue \"set_CollapseFrame4\" 1;" -ec "optionVar -intValue \"set_CollapseFrame4\" 0;"`;
+        setParent ..;*/
+        ////////////////////////////////////////////////////////
+        columnLayout -adj 1;
+            frameLayout -l "Mesh Component Display" -bgc $gMAX_headerSetup[0] $gMAX_headerSetup[1] $gMAX_headerSetup[2];
+                string $setupGrid1 = `formLayout`;
+                    button -h 30 -l "Hole Borders" -ann "OFF" -c "SETUP_AttributeEditor(\"DisplayBordersButton\",\".displayBorders\")" DisplayBordersButton;
+                    button -h 30 -l "UV Borders" -ann "OFF" -c "SETUP_AttributeEditor(\"DisplayMapBordersButton\",\".displayMapBorders\")" DisplayMapBordersButton;
+                    button -h 30 -l "Vertex Color" -ann "OFF" -c "SETUP_AttributeEditor(\"DisplayColorsButton\",\".displayColors\")" DisplayColorsButton;
+                    button -h 30 -l "Triangles" -ann "OFF" -c "SETUP_AttributeEditor(\"DisplayTrianglesButton\",\".displayTriangles\")" DisplayTrianglesButton;
+                setParent ..; maxFormLayout($setupGrid1, "-columns 2");
+                gridLayout -visible 0 -numberOfColumns 2 -cellWidthHeight 136 30;
+                    button -l "Vertex Normal" -ann "OFF" -c "SETUP_Normal(\"DisplayVertexNormalButton\",2)" DisplayVertexNormalButton;
+                    button -l "Face Normal" -ann "OFF" -c "SETUP_Normal(\"DisplayFaceNormalButton\",1)" DisplayFaceNormalButton;
+                setParent ..;
+            setParent ..;
+            frameLayout -l "Display Polygon" -bgc $gMAX_headerSetup[0] $gMAX_headerSetup[1] $gMAX_headerSetup[2];
+                string $setupGrid2 = `formLayout`;
+                    button -h 30 -l "Hard Edges (Color)" -c "setPolygonDisplaySettings(\"dispHardEdgeColor\")";
+                    button -h 30 -l "Hard Edges" -c "setPolygonDisplaySettings(\"dispHardEdge\")";
+                    button -h 30 -l "Toggle Soft\nEdge Display" -c "int $g_cond[1]=`polyOptions -q -ae`; if ($g_cond[0]) polyOptions -se; else polyOptions -ae;";
+                setParent ..; maxFormLayout($setupGrid2, "-columns 2");
+            setParent ..;
+            frameLayout -l "Tangent Space" -bgc $gMAX_headerSetup[0] $gMAX_headerSetup[1] $gMAX_headerSetup[2];
+                string $setupGrid3 = `formLayout`;
+                    button -h 30 -l "Right Handed" -c "SETUP_TangentSpace(0,\".tangentSpace\")";
+                    button -h 30 -l "Left Handed" -c "SETUP_TangentSpace(2,\".tangentSpace\")";
+                setParent ..; maxFormLayout($setupGrid3, "-columns 2");
+            setParent ..;
+        setParent ..;
+        ////////////////////////////////////////////////////////
+        columnLayout -adj 1;
+            checkBox -l "HUD Toggle" -onc "modelEditor -e -hud true `getPanel -withFocus`" -ofc "modelEditor -e -hud false `getPanel -withFocus`" HUDCheckBox;
+            string $setupGrid4 = `formLayout`;
+                button -h 40 -l "Poly Count" -c "TogglePolyCount";
+                button -h 40 -l "Object Details" -c "ToggleObjectDetails";
+                button -h 40 -l "View Axis" -c "ToggleViewAxis";
+                button -h 40 -l "Screen\nTimecode" -c "ToggleSceneTimecode";
+            setParent ..; maxFormLayout($setupGrid4, "-columns 3");
+            string $setupGrid5 = `formLayout`;
+                button -h 40 -l "Camera Names" -c "ToggleCameraNames";
+                button -h 40 -l "Current Frame" -c "ToggleCurrentFrame";
+                button -h 40 -l "Focal Length" -c "ToggleFocalLength";                
+                //button -l "Caps Locks" -c "ToggleCapsLockDisplay";
+                //button -l "Symmetry" -c "ToggleSymmetryDisplay";
+            setParent ..; maxFormLayout($setupGrid5, "-columns 3");
+        setParent ..;
+        setParent ..; //end sub tabs
+        MAX_SubTabEndCMD("MAX_SetupSubTabs", {"Start", "Attribute Editor", "HUD"});
+    setParent ..;
+}
+
+//LOAD STATE OF THE SETUP TAB (steps of MAXCollectionsLoadCMD)
+global proc MAX_LoadCheckButtonsCMD(){
+    global float $gMAX_cGreen[], $gMAX_cRed[];
+    if (`autoSave -q -en` == 1) iconTextButton -e -l "Auto Save is ON" -bgc $gMAX_cGreen[0] $gMAX_cGreen[1] $gMAX_cGreen[2] AutoSaveButton;
+    else iconTextButton -e -l "AUTO SAVE IS OFF\nRight click to go to settings" -bgc $gMAX_cRed[0] $gMAX_cRed[1] $gMAX_cRed[2] AutoSaveButton;
+
+    if (`undoInfo -q -state` == 0) iconTextButton -e -l "UNDO IS OFF\nRight click to change" -bgc $gMAX_cRed[0] $gMAX_cRed[1] $gMAX_cRed[2] UndoLimitButton;
+    else if (`undoInfo -q -infinity` == 0) iconTextButton -e -l ("Undo is limit for\n" + `undoInfo -q -length` + " times") -bgc $gMAX_cGreen[0] $gMAX_cGreen[1] $gMAX_cGreen[2] UndoLimitButton;
+    else iconTextButton -e -l "Undo is INFINITE" -bgc $gMAX_cGreen[0] $gMAX_cGreen[1] $gMAX_cGreen[2] UndoLimitButton;
+}
+global proc MAX_LoadSceneSetupCMD(){
+    global float $gMAX_colorMgmtOn[], $gMAX_colorMgmtOff[], $gMAX_cGreen[], $gMAX_cBlue[];
+    //SETUP_get Color Management
+	if (`colorManagementPrefs -q -cmEnabled` == 1) iconTextButton -e -i1 "hyper_s_ON.png" -bgc $gMAX_colorMgmtOn[0] $gMAX_colorMgmtOn[1] $gMAX_colorMgmtOn[2] ColorManagementButton;
+	else iconTextButton -e -i1 "hyper_s_OFF.png" -bgc $gMAX_colorMgmtOff[0] $gMAX_colorMgmtOff[1] $gMAX_colorMgmtOff[2] ColorManagementButton;
+
+    //SETUP_get Axis (Maya axis colors: Y green, Z blue)
+    if (`upAxis -q -axis` == "y") iconTextButton -e -bgc $gMAX_cGreen[0] $gMAX_cGreen[1] $gMAX_cGreen[2] -l "Axis:\nY Up" AxisButton;
+    else iconTextButton -e -bgc $gMAX_cBlue[0] $gMAX_cBlue[1] $gMAX_cBlue[2] -l "Axis:\nZ Up" AxisButton;
+    
+    //SETUP_get Working Unit
+	if (`currentUnit -q -l` == "mm") SETUP_ChangeUnitCMD("mm");		    else if (`currentUnit -q -l` == "cm") SETUP_ChangeUnitCMD("cm");
+	else if (`currentUnit -q -l` == "m") SETUP_ChangeUnitCMD("m");	else if (`currentUnit -q -l` == "km") SETUP_ChangeUnitCMD("km");
+	else if (`currentUnit -q -l` == "in") SETUP_ChangeUnitCMD("in");    else if (`currentUnit -q -l` == "ft") SETUP_ChangeUnitCMD("ft");
+	else if (`currentUnit -q -l` == "yd") SETUP_ChangeUnitCMD("yd");    else if (`currentUnit -q -l` == "mi") SETUP_ChangeUnitCMD("mi");
+}
+global proc MAX_LoadViewSetupCMD(){
+    //SETUP_get BG Color and change button color
+    SETUP_BGShowCMD();
+    
+    //SETUP_get Camera viewClipPlane
+    floatField -e -v `viewClipPlane -q -ncp` NearClipPlaneField;
+    floatField -e -v `viewClipPlane -q -fcp`FarClipPlaneField;
+}
+global proc MAX_LoadHUDStateCMD(){
+    //modelPanel4 is missing when the panel layout was changed
+    if (`modelEditor -exists modelPanel4`) checkBox -e -v `modelEditor -q -hud modelPanel4` HUDCheckBox;
+}
+
+//Run on its own (pasted in the Script Editor, or sourced alone): load the whole tool and open it.
+//Skipped while MAX_CollectionsLib.mel loads the parts ($gMAX_PartsLoading = 1). The path is written
+//here: the library (and its helpers) may not be loaded yet.
+global int $gMAX_PartsLoading;
+if (!$gMAX_PartsLoading) eval("source \"" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/MAX_CollectionsLib.mel\"");

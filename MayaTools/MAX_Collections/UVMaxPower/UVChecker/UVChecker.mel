@@ -1,0 +1,786 @@
+//MAX UV Checker: checker textures on the selected meshes / faces, and back to the old materials.
+//Lives in UV Max Power (UVMaxPower/UVChecker/), opened as its own window (MAXUVC_Open) by the UV
+//Checker buttons of UV Max Power (Texel tab) and of MAX Collections (UV > Tools); both source this
+//file. Pasted alone in the Script Editor (MEL tab): opens the window too.
+//  checker/UVChecker_<n>.png   the textures (from HS Tool)
+//  icons/UVChecker_<n>.png     40 px close-ups for the buttons
+//How the old materials come back: each old shading group gets its own checker shading group, linked
+//to it by the message attribute maxCheckerFrom (saved with the scene). Maya keeps the faces of a
+//shading group right while the mesh is edited, so Remove only moves them back along that link.
+//The texel heatmap of UV Max Power swaps materials the same way (heat groups: maxCheckerFrom plus
+//maxTexelHeat = the colour), see "texel heatmap" below.
+
+//---------------------------------------------------------------- scene
+global proc string MAXUVC_Dir(){
+    return (`internalVar -uad` + "scripts/MayaTools/MAX_Collections/UVMaxPower/UVChecker/");
+}
+global proc int MAXUVC_OptInt(string $name, int $default){
+    if (`optionVar -exists $name`) return `optionVar -q $name`;
+    return $default;
+}
+global proc int MAXUVC_IsHeat(string $sg){
+    return ($sg != "" && `objExists $sg` && `attributeQuery -node $sg -exists maxTexelHeat`);
+}
+global proc int MAXUVC_IsChecker(string $sg){
+    return ($sg != "" && `attributeQuery -node $sg -exists maxCheckerFrom` && !MAXUVC_IsHeat($sg));
+}
+//Every checker shading group of the scene (imported / referenced ones too), heat groups left out
+global proc string[] MAXUVC_Groups(){
+    string $out[];
+    string $all[] = `ls -r 1 -o "*.maxCheckerFrom"`;
+    for ($g in $all) if (!MAXUVC_IsHeat($g)) $out[size($out)] = $g;
+    return $out;
+}
+//Every heat shading group of the scene
+global proc string[] MAXUVC_HeatGroups(){
+    return `ls -r 1 -o "*.maxTexelHeat"`;
+}
+//Texture and repeat as chosen in the UI, onto the checker of this scene
+global proc MAXUVC_SetTexture(){
+    if (!`objExists MAX_UVChecker_file`) return;
+    string $path = MAXUVC_Dir() + "checker/UVChecker_" + MAXUVC_OptInt("MAXUVC_Image", 5) + ".png";
+    if (!`filetest -f $path`) warning ("UV Checker: missing " + $path);
+    setAttr -type "string" MAX_UVChecker_file.fileTextureName $path;
+}
+global proc MAXUVC_SetRepeat(){
+    if (!`objExists MAX_UVChecker_uv`) return;
+    int $repeat = MAXUVC_OptInt("MAXUVC_Repeat", 1);
+    setAttr MAX_UVChecker_uv.repeatU $repeat;
+    setAttr MAX_UVChecker_uv.repeatV $repeat;
+}
+//The checker material (made when a part of it is missing)
+global proc MAXUVC_Material(){
+    if (!`objExists MAX_UVChecker`) shadingNode -ss -asShader -n "MAX_UVChecker" lambert;
+    if (!`objExists MAX_UVChecker_file`) shadingNode -ss -asTexture -n "MAX_UVChecker_file" file;
+    if (!`objExists MAX_UVChecker_uv`) shadingNode -ss -asUtility -n "MAX_UVChecker_uv" place2dTexture;
+    string $same[] = {"coverage", "translateFrame", "rotateFrame", "mirrorU", "mirrorV", "stagger", "wrapU", "wrapV",
+        "repeatUV", "offset", "rotateUV", "noiseUV", "vertexUvOne", "vertexUvTwo", "vertexUvThree", "vertexCameraOne"};
+    string $from[] = $same;
+    string $to[] = $same;
+    appendStringArray($from, {"outUV", "outUvFilterSize"}, 2);
+    appendStringArray($to, {"uv", "uvFilterSize"}, 2);
+    for ($i = 0; $i < size($from); $i++)
+        if (!`isConnected ("MAX_UVChecker_uv." + $from[$i]) ("MAX_UVChecker_file." + $to[$i])`)
+            connectAttr -f ("MAX_UVChecker_uv." + $from[$i]) ("MAX_UVChecker_file." + $to[$i]);
+    if (!`isConnected MAX_UVChecker_file.outColor MAX_UVChecker.color`) connectAttr -f MAX_UVChecker_file.outColor MAX_UVChecker.color;
+}
+//The checker shading group that stands in for shading group $sg
+global proc string MAXUVC_GroupFor(string $sg){
+    string $plugs[] = `listConnections -s 0 -d 1 -p 1 -type shadingEngine ($sg + ".message")`;
+    for ($p in $plugs) if (`gmatch $p "*.maxCheckerFrom"`){
+        string $node = `plugNode $p`;
+        if (!`referenceQuery -isNodeReferenced $node` && `isConnected MAX_UVChecker.outColor ($node + ".surfaceShader")`) return $node;
+    }
+    string $new = `sets -r 1 -nss 1 -em -n "MAX_UVCheckerSG"`;
+    connectAttr MAX_UVChecker.outColor ($new + ".surfaceShader");
+    addAttr -ln maxCheckerFrom -at message $new;
+    if (catch(`connectAttr ($sg + ".message") ($new + ".maxCheckerFrom")`)) warning ("UV Checker: " + $sg + " can't be remembered, Remove gives lambert1.");
+    return $new;
+}
+//The shading group a checker / heat shading group stands in for, "" when the link is gone
+global proc string MAXUVC_LinkOf(string $sg){
+    if (!`attributeQuery -node $sg -exists maxCheckerFrom`) return "";
+    string $old[] = `listConnections -s 1 -d 0 ($sg + ".maxCheckerFrom")`;
+    return (size($old) ? $old[0] : "");
+}
+//The same, initialShadingGroup when the link is gone
+global proc string MAXUVC_OldGroup(string $sg){
+    string $old = MAXUVC_LinkOf($sg);
+    return ($old == "") ? "initialShadingGroup" : $old;
+}
+
+//---------------------------------------------------------------- faces of a mesh per shading group
+//"f[3:8]" -> {3, 8}, "f[3]" -> {3, 3}, "f[*]" -> every face
+global proc int[] MAXUVC_Range(string $faces){
+    string $in = `match "\\[.*" $faces`;
+    if (`gmatch $in "*[*]*"`) return {0, 2000000000};
+    int $first = `match "[0-9]+" $in`;
+    string $end = `match ":[0-9]+" $in`;
+    int $last = $first;
+    if ($end != "") $last = `match "[0-9]+" $end`;
+    return {$first, $last};
+}
+//Faces that are in both lists (each list sorted, as Maya gives them)
+global proc string[] MAXUVC_Common(string $a[], string $b[]){
+    string $out[];
+    int $i = 0, $j = 0;
+    while ($i < size($a) && $j < size($b)){
+        int $x[] = MAXUVC_Range($a[$i]);
+        int $y[] = MAXUVC_Range($b[$j]);
+        int $first = max($x[0], $y[0]);
+        int $last = min($x[1], $y[1]);
+        if ($first <= $last) $out[size($out)] = ($last == 2000000000) ? "f[*]" : ("f[" + $first + ":" + $last + "]");
+        if ($x[1] < $y[1]) $i++; else $j++;
+    }
+    return $out;
+}
+//Instance number of a shape path (0 = not instanced). ls -ap on the shape itself puts the asked path
+//first; on its parent the paths come in instance order.
+global proc int MAXUVC_Instance(string $shape){
+    string $paths[] = `ls -ap -l $shape`;
+    if (size($paths) < 2) return 0;
+    string $name = `match "[^|]*$" $shape`;
+    string $parent[] = `listRelatives -p -f $shape`;
+    $paths = `ls -l -dag -ap -type mesh $parent[0]`;
+    int $n = 0;
+    for ($p in $paths){
+        if ($p == $shape) return $n;
+        if (`gmatch $p ("*|" + $name)`) $n++;
+    }
+    return 0;
+}
+//Who shades $shape (full path): {shading group, member, shading group, member...}.
+//$faces ("f[2:5]"...): only those faces; empty = the whole mesh. No shading group at all: "".
+global proc string[] MAXUVC_Pieces(string $shape, string $faces[]){
+    string $out[];
+    string $plug = $shape + ".instObjGroups[" + MAXUVC_Instance($shape) + "]";
+    string $sg[] = `listConnections -s 0 -d 1 -type shadingEngine $plug`;
+    int $ids[] = `getAttr -mi ($plug + ".objectGroups")`;
+    int $perFace = 0;
+    for ($id in $ids){
+        string $group = $plug + ".objectGroups[" + $id + "]";
+        string $by[] = `listConnections -s 0 -d 1 -type shadingEngine $group`;
+        if (!size($by)) continue;
+        $perFace = 1;
+        string $list[] = `getAttr ($group + ".objectGrpCompList")`;
+        if (size($faces)) $list = MAXUVC_Common($list, $faces);
+        for ($f in $list){ $out[size($out)] = $by[0]; $out[size($out)] = $shape + "." + $f; }
+    }
+    if ($perFace) return $out;
+    string $owner = size($sg) ? $sg[0] : "";
+    if (!size($faces)) return {$owner, $shape};
+    for ($f in $faces){ $out[size($out)] = $owner; $out[size($out)] = $shape + "." + $f; }
+    return $out;
+}
+//Visible mesh shapes (full paths, every instance) with faces in these shading groups. Asked by
+//connection, not by the sets' member names: after a Combine with history the members also name the
+//old meshes ("transform1.f[0:3]"), which are no objects any more.
+global proc string[] MAXUVC_MeshesOf(string $groups[]){
+    string $out[];
+    for ($g in $groups){
+        string $shapes[] = `listConnections -s 1 -d 0 -sh 1 -type mesh ($g + ".dagSetMembers")`;
+        if (size($shapes)) $shapes = `ls -l -ap -ni $shapes`;
+        appendStringArray($out, $shapes, size($shapes));
+    }
+    return stringArrayRemoveDuplicates($out);
+}
+//MAXUVC_Pieces of whole meshes
+global proc string[] MAXUVC_PiecesOf(string $shapes[]){
+    string $out[], $none[];
+    for ($s in $shapes){
+        string $one[];
+        clear $one;
+        if (catch($one = MAXUVC_Pieces($s, $none))) continue;
+        appendStringArray($out, $one, size($one));
+    }
+    return $out;
+}
+//The $pieces lying on one of the stand-in groups ($groups: checker or heat) back to the group each
+//stands in for. A face that can't be moved does not stop the others. Returns the meshes whose old
+//group is not known any more (initialShadingGroup = lambert1 now).
+global proc string[] MAXUVC_PutBack(string $pieces[], string $groups[]){
+    string $lost[];
+    for ($g in $groups){
+        string $members[];
+        clear $members;
+        for ($i = 0; $i < size($pieces); $i += 2) if ($pieces[$i] == $g) $members[size($members)] = $pieces[$i + 1];
+        if (!size($members)) continue;
+        string $old = MAXUVC_OldGroup($g);
+        if (MAXUVC_LinkOf($g) == "")
+            for ($m in $members){
+                string $mesh = `match "^[^.]*" $m`;
+                $lost[size($lost)] = `match "[^|]*$" $mesh`;
+            }
+        if (catchQuiet(`sets -e -fe $old $members`))
+            for ($m in $members) if (catch(`sets -e -fe $old $m`)) warning ("UV Checker / Heatmap: " + $m + " kept its colour.");
+    }
+    return stringArrayRemoveDuplicates($lost);
+}
+//Delete a stand-in group without faces of a visible mesh (locked: unlocked first; a referenced one
+//stays). Faces, not connections: a combined mesh may keep an empty connection to it.
+global proc MAXUVC_DeleteGroup(string $sg){
+    if (!`objExists $sg` || `referenceQuery -isNodeReferenced $sg`) return;
+    string $pieces[] = MAXUVC_PiecesOf(MAXUVC_MeshesOf({$sg}));
+    for ($i = 0; $i < size($pieces); $i += 2) if ($pieces[$i] == $sg) return;
+    lockNode -l 0 $sg;
+    delete $sg;
+}
+//MAXUVC_Pieces of everything selected: objects and groups (their meshes), faces; vertices, edges and
+//UVs count as the faces around them
+global proc string[] MAXUVC_Selected(){
+    string $out[], $objects[], $parts[], $none[];
+    string $sel[] = `ls -sl -l`;
+    for ($s in $sel){
+        if (`gmatch $s "*.*"`) $parts[size($parts)] = $s;
+        else if (size(`ls -dag $s`)) $objects[size($objects)] = $s;
+    }
+    string $meshes[];
+    //listRelatives keeps the path of the selected instance, ls -dag gives the first one
+    for ($o in $objects){
+        string $under[] = `listRelatives -f -ad -ni -type mesh $o`;
+        if (`nodeType $o` == "mesh") $under = {$o};
+        appendStringArray($meshes, $under, size($under));
+    }
+    $meshes = stringArrayRemoveDuplicates($meshes);
+    for ($m in $meshes){
+        string $one[] = MAXUVC_Pieces($m, $none);
+        appendStringArray($out, $one, size($one));
+    }
+    if (!size($parts)) return $out;
+    string $faces[] = `polyListComponentConversion -tf $parts`;
+    if (!size($faces)) return $out;
+    $faces = `ls -l $faces`;
+    //the faces come mesh by mesh
+    string $now = "", $mine[];
+    $faces[size($faces)] = "";
+    for ($f in $faces){
+        string $node = `match "^[^.]*" $f`;
+        if ($node != $now){
+            if ($now != ""){
+                string $shape[] = {$now};
+                if (`nodeType $now` != "mesh") $shape = `listRelatives -f -s -ni -type mesh $now`;
+                if (size($shape) && !stringArrayContains($shape[0], $meshes)){
+                    string $more[] = MAXUVC_Pieces($shape[0], $mine);
+                    appendStringArray($out, $more, size($more));
+                }
+            }
+            clear $mine;
+            $now = $node;
+        }
+        $mine[size($mine)] = `match "f\\[[^]]*\\]$" $f`;
+    }
+    return $out;
+}
+
+//---------------------------------------------------------------- buttons
+//Show textures in the view in use (else in every model view on screen)
+global proc MAXUVC_ShowTextures(){
+    if (`about -batch`) return;
+    string $focus = `getPanel -withFocus`;
+    string $panels[] = {$focus};
+    if ($focus == "" || `getPanel -typeOf $focus` != "modelPanel") $panels = `getPanel -vis`;
+    for ($p in $panels) if (`getPanel -typeOf $p` == "modelPanel")
+        catch(`modelEditor -e -displayAppearance "smoothShaded" -displayTextures 1 -useDefaultMaterial 0 $p`);
+}
+global proc MAXUVC_AssignWork(string $pieces[]){
+    if (size($pieces)) MAXUVC_Material();
+    MAXUVC_SetTexture();
+    MAXUVC_SetRepeat();
+    string $last = "", $group = "", $members[];
+    for ($i = 0; $i <= size($pieces); $i += 2){
+        string $sg = ($i < size($pieces)) ? $pieces[$i] : "";
+        if ($i < size($pieces) && $sg == "") $sg = "initialShadingGroup";
+        if ($sg != $last){    //pieces of one shading group in a row go in one command
+            if (size($members)) sets -e -fe $group $members;
+            clear $members;
+            $group = ($sg == "" || MAXUVC_IsChecker($sg)) ? "" : MAXUVC_GroupFor($sg);
+            $last = $sg;
+        }
+        if ($group != "") $members[size($members)] = $pieces[$i + 1];
+    }
+}
+//A texture button: that texture, on the selection when meshes are selected
+global proc MAXUVC_Image(int $image){
+    string $pieces[] = MAXUVC_Selected();
+    optionVar -iv MAXUVC_Image $image;
+    if (!size($pieces) && !size(MAXUVC_Groups())){
+        warning "UV Checker: select meshes or faces first.";
+        return;
+    }
+    undoInfo -openChunk -chunkName "UV Checker";
+    //a heatmap on: its faces go back first (the checker must not link to a heat group)
+    if (size(MAXUVC_HeatGroups())){
+        catch(MAXUVC_HeatRemoveWork());
+        $pieces = MAXUVC_Selected();
+    }
+    int $failed = catch(MAXUVC_AssignWork($pieces));
+    undoInfo -closeChunk;
+    if ($failed) warning "UV Checker: not everything got the checker, see Script Editor.";
+    MAXUVC_ShowTextures();
+}
+//Repeat slider: a view setting, not in the undo list (dragging would fill it)
+global proc MAXUVC_Repeat(int $repeat){
+    optionVar -iv MAXUVC_Repeat $repeat;
+    int $undo = `undoInfo -q -state`;
+    undoInfo -swf 0;
+    catch(MAXUVC_SetRepeat());
+    undoInfo -swf $undo;
+}
+global proc MAXUVC_RemoveWork(string $pieces[]){
+    string $groups[] = MAXUVC_Groups();
+    if (!size($pieces)) $pieces = MAXUVC_PiecesOf(MAXUVC_MeshesOf($groups));      //everywhere
+    string $lost[] = MAXUVC_PutBack($pieces, $groups);
+    if (size($lost)) warning ("UV Checker: the old material is not known any more, lambert1 now on: " + stringArrayToString($lost, ", "));
+    for ($g in $groups) catch(MAXUVC_DeleteGroup($g));
+    string $left[] = `ls MAX_UVChecker MAX_UVChecker_file MAX_UVChecker_uv`;
+    if (!size(MAXUVC_Groups()) && size($left)) delete $left;
+}
+//Remove Checker: from the selection, nothing selected = everywhere
+global proc MAXUVC_Remove(){
+    string $sel[] = `ls -sl`;
+    string $pieces[] = MAXUVC_Selected();
+    if (!size(MAXUVC_Groups())){
+        warning "UV Checker: no checker in this scene.";
+        return;
+    }
+    int $has = 0;
+    for ($i = 0; $i < size($pieces); $i += 2){
+        string $sg = $pieces[$i];
+        if (MAXUVC_IsHeat($sg)) $sg = MAXUVC_OldGroup($sg);     //heat colours on top of the checker
+        if (MAXUVC_IsChecker($sg)) $has = 1;
+    }
+    if (size($sel) && !$has){
+        warning "UV Checker: the selection has no checker (select nothing to remove it everywhere).";
+        return;
+    }
+    undoInfo -openChunk -chunkName "Remove UV Checker";
+    //a heatmap on top of the checker: hidden first, so its faces are back on the checker
+    if (size(MAXUVC_HeatGroups())){
+        catch(MAXUVC_HeatRemoveWork());
+        $pieces = MAXUVC_Selected();
+    }
+    int $failed = catch(MAXUVC_RemoveWork($pieces));
+    undoInfo -closeChunk;
+    if ($failed) warning "UV Checker: not everything was removed, see Script Editor.";
+}
+
+//---------------------------------------------------------------- texel heatmap
+//UV Max Power (Texel tab) colours the faces by texel density as a percent of the Base texel, 13
+//bands: 0 below 5% (black), 1 = 5-15% (purple) ... 11 = 105-115%, 12 = from 115% (red).
+//Same swap as the checker: each old shading group gets a heat group per band (maxTexelHeat = the
+//band), linked back by maxCheckerFrom; Hide moves the faces back along the link. Faces on the
+//checker get it back when the heatmap is hidden.
+//The one colour table: the heat shaders, the legend and the live numbers of the Texel tab use it.
+global proc string MAXUVC_HeatHex(int $b){
+    string $hex[] = {"#000000", "#7a2ea8", "#5a3fc0", "#3a5bd9", "#3d8fe0", "#2fb5c9", "#2a9e6a",
+                     "#46b84a", "#9ccc3a", "#e6d43a", "#f0a030", "#ee6a28", "#d92b2b"};
+    if ($b < 0) $b = 0;
+    if ($b >= size($hex)) $b = size($hex) - 1;
+    return $hex[$b];
+}
+global proc int MAXUVC_HeatBands(){
+    return 13;
+}
+//"#rrggbb" -> {r, g, b} 0-1
+global proc float[] MAXUVC_HeatColor(int $b){
+    string $hex = tolower(MAXUVC_HeatHex($b));
+    string $digits = "0123456789abcdef";
+    float $c[];
+    for ($i = 0; $i < 3; $i++){
+        int $v = 0;
+        for ($k = 0; $k < 2; $k++){
+            int $at = 2 + 2 * $i + $k;
+            string $ch = `substring $hex $at $at`;
+            int $d = 0;
+            for ($n = 1; $n <= 16; $n++) if (`substring $digits $n $n` == $ch) $d = $n - 1;
+            $v = $v * 16 + $d;
+        }
+        $c[$i] = $v / 255.0;
+    }
+    return $c;
+}
+global proc string MAXUVC_HeatShader(int $b){
+    string $name = "MAX_TexelHeat" + $b;
+    if (!`objExists $name`) $name = `shadingNode -ss -asShader -n $name lambert`;
+    //set every time: a shader made by an older version keeps up with the table
+    float $c[] = MAXUVC_HeatColor($b);
+    //colour management on: shader colours are linear, so the view shows the table's colours
+    int $cm = 0;
+    catchQuiet($cm = `colorManagementPrefs -q -cmEnabled`);
+    if ($cm) for ($i = 0; $i < 3; $i++) $c[$i] = pow($c[$i], 2.2);
+    setAttr ($name + ".color") -type double3 $c[0] $c[1] $c[2];
+    return $name;
+}
+//The heat group of colour $b that stands in for shading group $sg
+global proc string MAXUVC_HeatGroupFor(string $sg, int $b){
+    string $plugs[] = `listConnections -s 0 -d 1 -p 1 -type shadingEngine ($sg + ".message")`;
+    for ($p in $plugs) if (`gmatch $p "*.maxCheckerFrom"`){
+        string $node = `plugNode $p`;
+        if (MAXUVC_IsHeat($node) && `getAttr ($node + ".maxTexelHeat")` == $b && !`referenceQuery -isNodeReferenced $node`) return $node;
+    }
+    string $shader = MAXUVC_HeatShader($b);
+    string $new = `sets -r 1 -nss 1 -em -n "MAX_TexelHeatSG"`;
+    connectAttr ($shader + ".outColor") ($new + ".surfaceShader");
+    addAttr -ln maxCheckerFrom -at message $new;
+    addAttr -ln maxTexelHeat -at long $new;
+    setAttr ($new + ".maxTexelHeat") $b;
+    if (catch(`connectAttr ($sg + ".message") ($new + ".maxCheckerFrom")`)) warning ("Texel heatmap: " + $sg + " can't be remembered, Hide gives lambert1.");
+    return $new;
+}
+//Colour faces: lines "colour<TAB>mesh shape (full path)<TAB>f[0:9] f[12]..." (faces sorted)
+global proc MAXUVC_HeatWork(string $lines[]){
+    for ($line in $lines){
+        string $parts[];
+        tokenize $line "\t" $parts;
+        if (size($parts) < 3) continue;
+        int $b = $parts[0];
+        string $faces[];
+        tokenize $parts[2] " " $faces;
+        string $pieces[] = MAXUVC_Pieces($parts[1], $faces);
+        string $last = "", $group = "", $members[];
+        clear $members;
+        for ($i = 0; $i <= size($pieces); $i += 2){
+            string $sg = "";
+            if ($i < size($pieces)){
+                $sg = $pieces[$i];
+                if ($sg == "") $sg = "initialShadingGroup";
+                if (MAXUVC_IsHeat($sg)) $sg = MAXUVC_OldGroup($sg);    //coloured before: recolour
+            }
+            if ($sg != $last){     //pieces of one shading group in a row go in one command
+                if (size($members)) sets -e -fe $group $members;
+                clear $members;
+                $group = ($sg == "") ? "" : MAXUVC_HeatGroupFor($sg, $b);
+                $last = $sg;
+            }
+            if ($group != "") $members[size($members)] = $pieces[$i + 1];
+        }
+    }
+    //heat groups left empty by a recolour
+    for ($g in MAXUVC_HeatGroups())
+        if (!size(`sets -q $g`) && !`referenceQuery -isNodeReferenced $g`) delete $g;
+}
+//A mesh whose faces all went back to one shading group gets it as a whole object again, as before
+//the heatmap (fewer groupId / groupParts left in its history). Instanced meshes stay per face.
+//The groupId / groupParts themselves are NOT deleted: with them gone, Ctrl+Z / Ctrl+Y of the delete
+//crashed Maya 2018 and 2027 (15/12); an unused groupId is harmless.
+global proc MAXUVC_HeatWholeAgain(string $meshes[]){
+    for ($m in $meshes){
+        if (!`objExists $m` || size(`ls -ap $m`) > 1) continue;
+        string $sgs[] = stringArrayRemoveDuplicates(`listConnections -s 0 -d 1 -type shadingEngine $m`);
+        if (size($sgs) == 1 && !MAXUVC_IsHeat($sgs[0])) catch(`sets -e -fe $sgs[0] $m`);
+    }
+}
+//Delete the heatmap everywhere: faces back to their old shading groups (a whole mesh as a whole
+//object), heat shaders and groups deleted (locked ones too). Returns the meshes that got lambert1 because their
+//old group is not known any more.
+global proc string[] MAXUVC_HeatRemoveWork(){
+    string $groups[] = MAXUVC_HeatGroups();
+    string $meshes[] = MAXUVC_MeshesOf($groups);
+    string $lost[] = MAXUVC_PutBack(MAXUVC_PiecesOf($meshes), $groups);
+    for ($g in $groups) catch(MAXUVC_DeleteGroup($g));
+    MAXUVC_HeatWholeAgain($meshes);
+    for ($shader in `ls -r 1 -type lambert "MAX_TexelHeat*"`){
+        string $used[] = `listConnections -s 0 -d 1 -type shadingEngine $shader`;
+        if (size($used) || `referenceQuery -isNodeReferenced $shader`) continue;
+        catch(`lockNode -l 0 $shader`);
+        catch(`delete $shader`);
+    }
+    return $lost;
+}
+//Mesh shapes (full paths) that show the heatmap now
+global proc string[] MAXUVC_HeatMeshes(){
+    return MAXUVC_MeshesOf(MAXUVC_HeatGroups());
+}
+
+//---------------------------------------------------------------- UI
+//Colours and widgets of MAX Collections when they are there, else the same colours
+global proc MAXUVC_LoadLooks(){
+    string $base = `internalVar -uad` + "scripts/MayaTools/MAX_Collections/";
+    if (!`exists MAX_ThemeInitCMD` && `filetest -f ($base + "MAX_Collections_Theme.mel")`)
+        catchQuiet(eval("source \"" + $base + "MAX_Collections_Theme.mel\""));
+    if (`exists MAX_ThemeInitCMD`) MAX_ThemeInitCMD();
+    if (!`exists maxFormLayout` && `filetest -f ($base + "MAX_Collections_Widgets.mel")`)
+        catchQuiet(eval("source \"" + $base + "MAX_Collections_Widgets.mel\""));
+    global float $gMAX_headerUV[];
+    if (size($gMAX_headerUV) < 3) $gMAX_headerUV = {0.294, 0.355, 0.326};
+}
+//The frame: 18 textures, Repeat, Remove. No control names: the tab and the window can both be open.
+global proc MAXUVC_UI(){
+    MAXUVC_LoadLooks();
+    global float $gMAX_headerUV[];
+    string $labels[] = {"Check", "Rings", "256", "512", "1K", "1K 2:1", "2K", "2K x2", "2K 2:1", "4K 2:1", "4K",
+        "ABC", "Colors", "Lines", "Slant", "Slant 2", "Fade V", "Fade U"};
+    string $sizes[] = {"black and white", "rings", "256 x 256", "512 x 512", "1024 x 1024", "1024 x 512", "2048 x 2048", "2048 x 2048, two colours",
+        "2048 x 1024", "4096 x 2048", "4096 x 4096", "letters", "rainbow", "straight lines", "slanted lines", "wide slanted lines",
+        "gradient along V", "gradient along U"};
+    frameLayout -l "UV Checker" -bgc $gMAX_headerUV[0] $gMAX_headerUV[1] $gMAX_headerUV[2];
+    columnLayout -adj 1 -rowSpacing 3;
+        int $form = `exists maxFormLayout`;
+        string $grid = $form ? `formLayout` : `gridLayout -nc 6 -cwh 45 60`;
+            for ($i = 0; $i < size($labels); $i++)
+                iconTextButton -h 60 -style "iconAndTextVertical" -l $labels[$i] -i (MAXUVC_Dir() + "icons/UVChecker_" + ($i + 1) + ".png")
+                    -ann ("Checker: " + $sizes[$i] + ". Meshes / faces selected: put it on them. Nothing selected: only change the texture")
+                    -c ("MAXUVC_Image(" + ($i + 1) + ")");
+        setParent ..;
+        if ($form) catch(maxFormLayout($grid, "-columns 6 -responsive 45")); //columns follow the width
+        rowLayout -nc 2 -adj 2 -cw 1 50 -cat 1 "left" 4 -cat 2 "both" 0;
+            text -l "Repeat" -al "left";
+            intSliderGrp -field 1 -min 1 -max 100 -v (MAXUVC_OptInt("MAXUVC_Repeat", 1)) -cw2 40 60 -adj 2
+                -cc "MAXUVC_Repeat(#1)" -dc "MAXUVC_Repeat(#1)" -ann "How many times the texture repeats in the 0-1 tile";
+        setParent ..;
+        button -h 26 -l "Remove Checker" -c "MAXUVC_Remove" -ann "Give the selected meshes / faces their old materials back. Nothing selected: everywhere";
+    setParent ..;
+    setParent ..;
+    MAXUVC_MayaUI();
+}
+
+//---------------------------------------------------------------- Maya Checker (UV Editor)
+//The checker Maya draws in the UV Editor (toolbar button / Checker Map Options). Its settings are
+//kept in Maya's own optionVars (tvChecker*), so its options window and toolbar button agree with
+//this frame. Size = Map size / Shell padding of UV Max Power: one cell = one padding.
+//Mode: 0 = 2-Color, 1 = Multi-Color (performTextureViewCheckerMapOptions.mel).
+
+//Presets: 6 floats each (colour 1, colour 2)
+global proc float[] MAXUVC_MayaPreset(int $gradient, int $i){
+    float $two[] = {0.738, 0.738, 0.738,  0.463, 0.463, 0.463,     //Maya's grey
+                    1.0, 1.0, 1.0,        0.08, 0.08, 0.08,        //white / black
+                    0.36, 0.36, 0.36,     0.2, 0.2, 0.2,           //dark grey
+                    0.86, 0.91, 1.0,      0.25, 0.45, 0.8,         //blue
+                    1.0, 0.8, 0.5,        0.55, 0.3, 0.12,         //orange
+                    0.78, 0.95, 0.72,     0.22, 0.48, 0.25};       //green
+    float $grad[] = {1.0, 1.0, 1.0,       0.0, 0.0, 0.0,           //white to black (Maya's)
+                     0.25, 0.45, 1.0,     1.0, 0.3, 0.2,           //blue to red
+                     1.0, 0.9, 0.2,       0.35, 0.2, 0.8,          //yellow to purple
+                     0.3, 0.9, 0.85,      0.9, 0.3, 0.6};          //cyan to pink
+    float $out[];
+    for ($k = 0; $k < 6; $k++) $out[$k] = $gradient ? $grad[$i * 6 + $k] : $two[$i * 6 + $k];
+    return $out;
+}
+
+//Cells per side of the 0-1 tile: Map size / Shell padding (UV Max Power's row, else its saved values)
+global proc int MAXUVC_MayaDensity(){
+    int $map = 2048;
+    int $pad = 8;
+    if (`exists UVMP_MapSize` && `exists UVMP_Padding`){
+        $map = UVMP_MapSize();
+        $pad = UVMP_Padding(0);
+    } else {
+        if (`optionVar -exists MAX_MapSize`) $map = `optionVar -q MAX_MapSize`;
+        if (`optionVar -exists UVMP_Padding`) $pad = `optionVar -q UVMP_Padding`;
+    }
+    if ($pad < 1) $pad = 1;
+    int $d = $map / $pad;
+    return ($d < 1) ? 1 : $d;
+}
+global proc string MAXUVC_MayaSizeText(){
+    int $map = 2048;
+    int $pad = 8;
+    if (`exists UVMP_MapSize` && `exists UVMP_Padding`){
+        $map = UVMP_MapSize();
+        $pad = UVMP_Padding(0);
+    }
+    return ("Size " + MAXUVC_MayaDensity() + "  (" + $map + " / " + $pad + " px padding)");
+}
+
+//"r g b" of one of Maya's colour optionVars (tvCheckerColor1 ...)
+global proc string MAXUVC_TvColor(string $name){
+    float $r = `optionVar -q ($name + "rOptVar")`;
+    float $g = `optionVar -q ($name + "gOptVar")`;
+    float $b = `optionVar -q ($name + "bOptVar")`;
+    return ($r + " " + $g + " " + $b);
+}
+global proc MAXUVC_TvSetColor(string $name, float $r, float $g, float $b){
+    optionVar -fv ($name + "rOptVar") $r;
+    optionVar -fv ($name + "gOptVar") $g;
+    optionVar -fv ($name + "bOptVar") $b;
+}
+
+global proc int MAXUVC_MayaIsOn(){
+    string $panels[] = `getPanel -sty polyTexturePlacementPanel`;
+    if (size($panels)) return `textureWindow -q -displayCheckered $panels[0]`;
+    return (`optionVar -exists textureWindowDisplayCheckeredState` && `optionVar -q textureWindowDisplayCheckeredState`);
+}
+
+//Write Maya's optionVars into every UV Editor; $on: also show the checker
+global proc MAXUVC_MayaApply(int $on){
+    catch(`performTextureViewCheckerMapOptions 2`);     //Maya fills its optionVars the first time
+    int $d = MAXUVC_MayaDensity();
+    int $item = 11;                                      //Maya's Size menu: item n = 2^n (to 1024), 11 = custom
+    for ($n = 1; $n <= 10; $n++) if (pow(2, $n) == $d) $item = $n;
+    optionVar -iv tvCheckerResOptVar $item;
+    if ($item == 11) optionVar -iv tvCheckerResCustomOptVar $d;
+    if ($on) optionVar -iv textureWindowDisplayCheckeredState 1;
+    string $flags = " -checkerColorMode " + `optionVar -q tvCheckerColorModeOptVar`
+        + " -checkerColor1 " + MAXUVC_TvColor("tvCheckerColor1") + " -checkerColor2 " + MAXUVC_TvColor("tvCheckerColor2")
+        + " -cgo " + `optionVar -q tvCheckerGradientOverlayOptVar`
+        + " -checkerGradient1 " + MAXUVC_TvColor("tvCheckerGradient1") + " -checkerGradient2 " + MAXUVC_TvColor("tvCheckerGradient2")
+        + " -checkerDensity " + $d;
+    string $panels[] = `getPanel -sty polyTexturePlacementPanel`;
+    for ($p in $panels){
+        catch(eval("textureWindow -e" + $flags + " " + $p));
+        if ($on) textureWindow -e -displayCheckered 1 $p;
+    }
+    if ($on) catchQuiet(`iconTextCheckBox -e -v 1 checkeredButton`);   //the UV Editor's toolbar button
+    MAXUVC_MayaShow();
+    if (!size($panels)) warning "Maya Checker: saved, open the UV Editor to see it.";
+}
+
+global proc MAXUVC_MayaToggle(){
+    int $on = !MAXUVC_MayaIsOn();
+    if ($on){
+        MAXUVC_MayaApply(1);
+        return;
+    }
+    optionVar -iv textureWindowDisplayCheckeredState 0;
+    for ($p in `getPanel -sty polyTexturePlacementPanel`) textureWindow -e -displayCheckered 0 $p;
+    catchQuiet(`iconTextCheckBox -e -v 0 checkeredButton`);
+    MAXUVC_MayaShow();
+}
+
+//A 2-colour preset: Maya's 2-Color mode with these colours
+global proc MAXUVC_MayaColors(int $i){
+    float $c[] = MAXUVC_MayaPreset(0, $i);
+    catch(`performTextureViewCheckerMapOptions 2`);
+    optionVar -iv tvCheckerColorModeOptVar 0;
+    MAXUVC_TvSetColor("tvCheckerColor1", $c[0], $c[1], $c[2]);
+    MAXUVC_TvSetColor("tvCheckerColor2", $c[3], $c[4], $c[5]);
+    MAXUVC_MayaApply(1);
+}
+
+//A gradient preset: Gradient Overlay on with these colours
+global proc MAXUVC_MayaGradient(int $i){
+    float $c[] = MAXUVC_MayaPreset(1, $i);
+    catch(`performTextureViewCheckerMapOptions 2`);
+    optionVar -iv tvCheckerGradientOverlayOptVar 1;
+    optionVar -iv tvCheckerColorModeOptVar 0;
+    MAXUVC_TvSetColor("tvCheckerGradient1", $c[0], $c[1], $c[2]);
+    MAXUVC_TvSetColor("tvCheckerGradient2", $c[3], $c[4], $c[5]);
+    MAXUVC_MayaApply(1);
+}
+
+global proc MAXUVC_MayaGradientOn(int $on){
+    catch(`performTextureViewCheckerMapOptions 2`);
+    optionVar -iv tvCheckerGradientOverlayOptVar $on;
+    MAXUVC_MayaApply(MAXUVC_MayaIsOn());
+}
+
+global proc MAXUVC_MayaMulti(){
+    catch(`performTextureViewCheckerMapOptions 2`);
+    optionVar -iv tvCheckerColorModeOptVar 1;
+    MAXUVC_MayaApply(1);
+}
+
+//Map size / Shell padding changed (UV Max Power): a checker on screen takes the new size
+global proc MAXUVC_MayaFollow(){
+    if (MAXUVC_MayaIsOn() && size(`getPanel -sty polyTexturePlacementPanel`)) MAXUVC_MayaApply(1);
+    else MAXUVC_MayaShow();
+}
+
+//The frame's labels as things are now
+global proc MAXUVC_MayaShow(){
+    if (`text -exists MAXUVC_MayaSizeTX`) text -e -l (MAXUVC_MayaSizeText()) MAXUVC_MayaSizeTX;
+    if (`button -exists MAXUVC_MayaOnBT`) button -e -l (MAXUVC_MayaIsOn() ? "Checker: On" : "Checker: Off") MAXUVC_MayaOnBT;
+    if (`checkBox -exists MAXUVC_MayaGradCB` && `optionVar -exists tvCheckerGradientOverlayOptVar`)
+        checkBox -e -v `optionVar -q tvCheckerGradientOverlayOptVar` MAXUVC_MayaGradCB;
+}
+
+//"#rrggbb" of a colour 0-1
+global proc string MAXUVC_Hex(float $r, float $g, float $b){
+    string $digits = "0123456789abcdef";
+    float $c[] = {$r, $g, $b};
+    string $hex = "#";
+    for ($x in $c){
+        int $v = (int)($x * 255.0 + 0.5);
+        if ($v > 255) $v = 255;
+        if ($v < 0) $v = 0;
+        $hex += `substring $digits ($v / 16 + 1) ($v / 16 + 1)` + `substring $digits ($v % 16 + 1) ($v % 16 + 1)`;
+    }
+    return $hex;
+}
+
+//The picture of a swatch, a 30 px square written as SVG (from the colours above: one table, no
+//picture files to keep in step). $kind 0: split on the diagonal, colour 1 top left, colour 2
+//bottom right; 1: a gradient from corner to corner; 2: cells of every colour (Multi-Color);
+//3: a gradient from top to bottom (MAX Collections > Setup > Background Color uses it too).
+//Presentation attributes only: Maya 2018 / 2019 do not read CSS in SVG.
+global proc string MAXUVC_SwatchIcon(string $name, int $kind, float $c[]){
+
+    string $path = `internalVar -userTmpDir` + "MAXUVC_" + $name + ".svg";
+    string $body = "";
+    //both colours the same: one square (two triangles left a faint diagonal seam)
+    if ($kind == 0 && $c[0] == $c[3] && $c[1] == $c[4] && $c[2] == $c[5])
+        $body = "<rect x=\"0\" y=\"0\" width=\"30\" height=\"30\" fill=\"" + MAXUVC_Hex($c[0], $c[1], $c[2]) + "\"/>";
+    else if ($kind == 0)
+        $body = "<polygon points=\"0,0 30,0 0,30\" fill=\"" + MAXUVC_Hex($c[0], $c[1], $c[2]) + "\"/>"
+            + "<polygon points=\"30,0 30,30 0,30\" fill=\"" + MAXUVC_Hex($c[3], $c[4], $c[5]) + "\"/>";
+    else if ($kind == 1 || $kind == 3)
+        $body = "<defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"" + ($kind == 1) + "\" y2=\"1\">"
+            + "<stop offset=\"0\" stop-color=\"" + MAXUVC_Hex($c[0], $c[1], $c[2]) + "\"/>"
+            + "<stop offset=\"1\" stop-color=\"" + MAXUVC_Hex($c[3], $c[4], $c[5]) + "\"/></linearGradient></defs>"
+            + "<rect x=\"0\" y=\"0\" width=\"30\" height=\"30\" fill=\"url(#g)\"/>";
+    else {
+        int $n = size($c) / 3;
+        for ($y = 0; $y < 3; $y++)
+            for ($x = 0; $x < 3; $x++){
+                int $k = ($y * 3 + $x * 2) % $n;
+                $body += "<rect x=\"" + ($x * 10.0) + "\" y=\"" + ($y * 10.0) + "\" width=\"10\" height=\"10\" fill=\""
+                    + MAXUVC_Hex($c[$k * 3], $c[$k * 3 + 1], $c[$k * 3 + 2]) + "\"/>";
+            }
+    }
+    string $svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"30\" viewBox=\"0 0 30 30\">" + $body
+        + "<rect x=\"0.5\" y=\"0.5\" width=\"29\" height=\"29\" fill=\"none\" stroke=\"#1e1e1e\" stroke-width=\"1\"/></svg>";
+    int $fid = fopen($path, "w");
+    if ($fid == 0) return "";
+    fprint $fid $svg;
+    fclose $fid;
+    return $path;
+}
+
+//A square swatch button
+global proc MAXUVC_Swatch(string $name, int $kind, float $colors[], string $cmd, string $ann){
+    string $icon = MAXUVC_SwatchIcon($name, $kind, $colors);
+    iconTextButton -style "iconOnly" -w 32 -h 32 -i $icon -c $cmd -ann $ann;
+}
+
+global proc MAXUVC_MayaUI(){
+    global float $gMAX_headerUV[];
+    string $names[] = {"Maya's grey", "white / black", "dark grey", "blue", "orange", "green"};
+    string $gradNames[] = {"white to black (Maya's)", "blue to red", "yellow to purple", "cyan to pink"};
+    frameLayout -l "Maya Checker" -bgc $gMAX_headerUV[0] $gMAX_headerUV[1] $gMAX_headerUV[2];
+    columnLayout -adj 1 -rowSpacing 4;
+        rowLayout -nc 2 -adj 2 -cw 1 90 -cat 2 "left" 8;
+            button -w 88 -h 24 -l "Checker: Off" -c "MAXUVC_MayaToggle"
+                -ann "Show / hide the checker Maya draws in the UV Editor (same as its toolbar button)" MAXUVC_MayaOnBT;
+            text -l "" -al "left" -ann "Cells per side of the 0-1 tile = Map size / Shell padding of UV Max Power: one cell is one padding. Follows them." MAXUVC_MayaSizeTX;
+        setParent ..;
+        text -l "2 colours" -al "left" -font "smallPlainLabelFont";
+        //square swatches of a fixed size, 4 px apart, from the left
+        flowLayout -columnSpacing 4 -h 32;
+            for ($i = 0; $i < size($names); $i++)
+                MAXUVC_Swatch(("two" + $i), 0, MAXUVC_MayaPreset(0, $i), ("MAXUVC_MayaColors(" + $i + ")"), ("Maya Checker, 2 colours: " + $names[$i]));
+        setParent ..;
+        checkBox -l "Gradient" -v 0 -cc "MAXUVC_MayaGradientOn(#1)" -ann "Gradient Overlay: a gradient over the checker (2 colours mode)" MAXUVC_MayaGradCB;
+        flowLayout -columnSpacing 4 -h 32;
+            for ($i = 0; $i < size($gradNames); $i++)
+                MAXUVC_Swatch(("grad" + $i), 1, MAXUVC_MayaPreset(1, $i), ("MAXUVC_MayaGradient(" + $i + ")"), ("Gradient: " + $gradNames[$i]));
+            float $multi[] = {0.85, 0.25, 0.25,  0.95, 0.75, 0.2,  0.3, 0.75, 0.35,  0.25, 0.5, 0.9,  0.6, 0.3, 0.8};
+            MAXUVC_Swatch("multi", 2, $multi, "MAXUVC_MayaMulti", "Multi-Color: Maya's many coloured checker (click a 2 colours swatch to go back)");
+        setParent ..;
+    setParent ..;
+    setParent ..;
+    MAXUVC_MayaShow();
+}
+//The checker of an older scene points at the old folder (MAX_Collections/UVChecker): same texture
+//from the folder of now. A view setting, not in the undo list.
+global proc MAXUVC_FixPath(){
+    if (!`objExists MAX_UVChecker_file` || `referenceQuery -isNodeReferenced MAX_UVChecker_file`) return;
+    string $path = `getAttr MAX_UVChecker_file.fileTextureName`;
+    if ($path == "" || `filetest -f $path`) return;
+    string $name = `match "[^/\\\\]*$" $path`;
+    string $now = MAXUVC_Dir() + "checker/" + $name;
+    if (!`filetest -f $now`) return;
+    int $undo = `undoInfo -q -state`;
+    undoInfo -swf 0;
+    catch(`setAttr -type "string" MAX_UVChecker_file.fileTextureName $now`);
+    undoInfo -swf $undo;
+}
+global proc MAXUVC_Open(){
+    catch(MAXUVC_FixPath());
+    if (`window -exists MAXUVC_Window`) deleteUI -window MAXUVC_Window;
+    //always 280 px wide (the place is kept): the icons follow the width (6 a row), and once wide they
+    //asked for that width, so a window saved wide could never be made narrow again
+    if (`windowPref -exists MAXUVC_Window`) windowPref -e -w 280 MAXUVC_Window;
+    window -t "UV Checker" -rtf 1 -mnb 0 -mxb 0 -w 280 MAXUVC_Window;
+    columnLayout -adj 1;
+        MAXUVC_UI();
+        text -hl 1 -al "center" -h 22 -ann "Open the website"
+            -l "More products: <a href=\"https://tranthangminh.github.io/products\" style=\"color:#5fad88\">tranthangminh.github.io/products</a>";
+    showWindow MAXUVC_Window;
+}
+
+//Run on its own (pasted in the Script Editor, or sourced alone): open the window.
+//Skipped while MAX_CollectionsLib.mel or UVMaxPowerLib.mel load their parts ($gMAX_PartsLoading /
+//$gUVMP_Loading = 1) and in batch mode.
+global int $gMAX_PartsLoading;
+global int $gUVMP_Loading;
+if (!$gMAX_PartsLoading && !$gUVMP_Loading && !`about -batch`) MAXUVC_Open();

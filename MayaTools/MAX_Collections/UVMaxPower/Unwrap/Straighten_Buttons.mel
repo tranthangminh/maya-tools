@@ -1,0 +1,94 @@
+//UV Max Power - Unwrap tab, Straighten frame: Smart Straighten with its info window, Straighten grid
+//shells (rectangle / any shape).
+//Straighten border runs through UVMP_UnwrapPython("border") (Unwrap_Buttons.mel).
+//Part of the library (procedures, plus a run-alone line at the end), sourced by UVMaxPowerLib.mel.
+
+//STRAIGHTEN GRID SHELLS (Unwrap frame, one undo step): the grid shells of the selected meshes, or
+//only the shells of the selected faces / UVs, laid as straight grids (the Unwrap/*.py modules
+//straighten_selected). $anyShape 0 = full rectangles only (like step 5 of Auto Unwrap), 1 = a
+//square grid of any shape. The selection stays.
+global proc UVMP_UnwrapStraighten(int $anyShape){
+    string $keep[] = `ls -sl -l`;
+    undoInfo -openChunk -chunkName "MAX Straighten Grid Shells";
+    string $msg = UVMP_Python("straighten_selected(" + ($anyShape ? "True" : "False") + ")");
+    undoInfo -closeChunk;
+    if (size($keep)) select -r $keep;
+    if ($msg == "") $msg = "Straighten grid shells failed, see Script Editor.";
+    UVMP_Status($msg);
+}
+
+//SMART STRAIGHTEN: runs the button below that fits the selection (Unwrap/Straighten_Smart.py smart_jobs),
+//so the result and the message are that button's. Shells that do not fit are skipped, and it says so;
+//none fits: a warning, no change. One undo step, the selection stays.
+global proc UVMP_SmartStraighten()
+{
+    string $jobs = UVMP_Python("smart_jobs()");
+    if ($jobs == "") warning -noContext "UV Max Power: Smart Straighten failed, see Script Editor.";
+    else if (startsWith($jobs, "!")) warning -noContext ("UV Max Power: Smart Straighten: " + `substring $jobs 2 (size($jobs))`);
+    if ($jobs == "" || startsWith($jobs, "!")) return;
+    string $keep[] = `ls -sl -l`;
+    string $lines[], $part[], $comps[], $skipped;
+    tokenize $jobs "\n" $lines;
+    undoInfo -openChunk -chunkName "MAX Smart Straighten";
+    for ($line in $lines)
+    {
+        clear $part;
+        clear $comps;
+        tokenize $line ">" $part;
+        if ($part[0] == "skip") $skipped = $part[1];
+        else if (size($part) > 1)
+        {
+            tokenize $part[1] " " $comps;
+            select -r $comps;               //only the shells this button is for
+        }
+        if ($part[0] == "shells") UVMP_UnwrapStraighten(1);
+        if ($part[0] == "border") UVMP_UnwrapPython("border");
+        if ($part[0] == "edges") UVMP_KeepStraighten();
+    }
+    select -r $keep;
+    undoInfo -closeChunk;
+    if ($skipped != "") warning -noContext ("UV Max Power: Smart Straighten: " + $skipped + ".");
+}
+
+//Info button of Smart Straighten: what to select, beside the icon of the button it runs (drawn large).
+global proc UVMP_SmartWindow()
+{
+    string $win = "UVMP_SmartWin";
+    if (`window -exists $win`) deleteUI $win;
+    if (`windowPref -exists $win`) windowPref -remove $win;
+    window -t "How to use Smart Straighten" -w 470 -mnb 0 -mxb 0 -s 0 -rtf 1 $win;
+    //name | icon | title | what happens
+    string $rows[] = {
+        "shells|straighten-grid-shell-any|Whole shells|All their UVs or all their faces,<br>or whole meshes.<br>They become straight grids.",
+        "border|straighten-grid-border|4 corner UVs of each shell|On the outer border.<br>It becomes a rectangle<br>with these 4 corners.",
+        "edges|straighten-edges|Edges|Each line becomes straight,<br>the rest of its shell<br>relaxes around it."};
+    string $part[];
+    columnLayout -adj 1 -rowSpacing 6 -cat "both" 8;
+        text -l "Select one of these, then press Smart Straighten:" -al "left" -h 28;
+        for ($row in $rows)
+        {
+            tokenize $row "|" $part;
+            string $form = `formLayout -bgc 0.365 0.365 0.365`;
+                string $pic = `text -l "" -w 240 -h 96 ("UVMP_SmartPic_" + $part[0])`;
+                string $say = `text -al "left" -l ("<b>" + $part[2] + "</b><br>" + $part[3])`;
+            setParent ..;
+            formLayout -e -af $pic "left" 8 -af $pic "top" 6 -af $pic "bottom" 6
+                -ac $say "left" 12 $pic -af $say "right" 6 -af $say "top" 6 -af $say "bottom" 6 $form;
+        }
+        text -l "Shells that do not fit are skipped. None fits: only a warning." -al "left" -h 24;
+        button -l "OK" -h 30 -c ("deleteUI " + $win);
+        text -l "" -h 2;
+    setParent ..;
+    showWindow $win;
+    for ($row in $rows)
+    {
+        tokenize $row "|" $part;
+        UVMP_Python("icon_large('UVMP_SmartPic_" + $part[0] + "', r'" + UVMP_Dir() + "icons/" + $part[1] + ".svg', 240, 96)");
+    }
+}
+
+//Run on its own (pasted in the Script Editor, or sourced alone): load the whole tool and open it.
+//Skipped while UVMaxPowerLib.mel loads the parts ($gUVMP_Loading = 1). The path is written
+//here, not through UVMP_Dir(): the library (and its helper) may not be loaded yet.
+global int $gUVMP_Loading;
+if (!$gUVMP_Loading) eval("source \"" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/UVMaxPower/UVMaxPowerLib.mel\"");

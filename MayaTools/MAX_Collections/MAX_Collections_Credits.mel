@@ -1,0 +1,69 @@
+//MAX Collections - Credits: the tools made by other people that come with this one, their author and web page.
+//Opened by MAX_OpenCreditsCMD (each start of MAX Collections unless hidden for a week, and menu Others > Credits).
+//Sourcing this file opens it.
+//The list is written here only. A tool rewritten or removed: take its lines out here and in _Docs/THIRD-PARTY.md.
+
+//"#db9456" of a theme colour, for the coloured words in a text
+global proc string MAX_CreditsHex(float $c[]){
+    string $digits = "0123456789abcdef";
+    string $hex = "#";
+    for ($i = 0; $i < 3; $i++){
+        int $v = trunc($c[$i] * 255 + 0.5);
+        $hex += substring($digits, $v / 16 + 1, $v / 16 + 1) + substring($digits, $v % 16 + 1, $v % 16 + 1);
+    }
+    return $hex;
+}
+
+global proc MAX_CreditsCMD(){
+    string $tools = `internalVar -uad` + "scripts/MayaTools/";
+    eval("source \"" + $tools + "MAX_Collections/MAX_Collections_Theme.mel\""); MAX_ThemeInitCMD();
+    global float $gMAX_bgControl[], $gMAX_bgSecondary[], $gMAX_cActive[], $gMAX_cOrange[];
+    //icon (a file of MayaTools), tool, author, license, where, one more line, page
+    string $credits[] = {
+        "Ari_Cgjishu.net/AriSplitPolygon.png", "Ari Tools, UV Set List", "Ari, CG Jishu-beya", "Free to use", "tab Model, tab UV",
+            "Do not pass the files on, share the author's page", "http://cgjishu.net/blog-entry-100.html",
+        "ToolsAroundTheWorld/akNameTools.png", "Rename", "Kuan Yu (Roy Yu)", "MIT", "tab Model",
+            "ak Name Tools", "https://www.highend3d.com/maya/script/aknametools-1-0-0-for-maya",
+        "ToolsAroundTheWorld/MirrorHelper.png", "Mirror Helper", "John Germann", "MIT", "tab Model",
+            "Seam and half tools by Max", "https://www.highend3d.com/maya/script/mirror-helper-for-maya"};
+    int $fields = 7;
+    string $orange = MAX_CreditsHex($gMAX_cOrange);
+
+    if (`window -exists MAX_CreditsWindow`) deleteUI MAX_CreditsWindow;
+    if (`windowPref -exists MAX_CreditsWindow`) windowPref -remove MAX_CreditsWindow; //not the size of the last time
+    window -title "Credits" -rtf 1 -mnb 0 -mxb 0 -w 470 MAX_CreditsWindow;
+    columnLayout -adj 1 -rs 5;
+        string $head = `formLayout -h 58 -bgc $gMAX_cOrange[0] $gMAX_cOrange[1] $gMAX_cOrange[2]`;
+            string $thanks = `text -h 28 -al "left" -l "<span style=\"color:#2a1a0c; font-size:18px; font-weight:bold\">Thank you!</span>"`;
+            string $please = `text -h 18 -al "left" -l ("<span style=\"color:#2a1a0c\">" + (size($credits) / $fields)
+                + " tools here were made by other people. Please visit their pages.</span>")`;
+        setParent ..;
+        formLayout -e -af $thanks "top" 5 -af $thanks "left" 14 -af $thanks "right" 8
+            -af $please "top" 33 -af $please "left" 14 -af $please "right" 8 $head;
+        for ($i = 0; $i < size($credits); $i += $fields){
+            //one card: colour bar, icon, what and who, button
+            string $label = "<span style=\"color:#ffffff; font-size:14px; font-weight:bold\">" + $credits[$i + 1] + "</span>"
+                + "<span style=\"color:#b8b8b8\">&nbsp;&nbsp;&nbsp;" + $credits[$i + 3] + "</span>"
+                + "<br><span style=\"color:" + $orange + "\">by " + $credits[$i + 2] + "</span>"
+                + "<span style=\"color:#a0a0a0\"> &middot; " + $credits[$i + 4] + "</span>"
+                + "<br><span style=\"color:#a0a0a0\">" + $credits[$i + 5] + "</span>";
+            string $card = `formLayout -h 71 -bgc $gMAX_bgSecondary[0] $gMAX_bgSecondary[1] $gMAX_bgSecondary[2]`;
+                string $bar = `canvas -w 4 -h 71 -rgbValue $gMAX_cOrange[0] $gMAX_cOrange[1] $gMAX_cOrange[2]`;
+                string $icon = `image -w 36 -h 36 -i ($tools + $credits[$i])`;
+                string $words = `text -h 63 -al "left" -l $label`;
+                string $visit = `button -w 70 -h 28 -l "Visit" -c ("showHelp -absolute \"" + $credits[$i + 6] + "\"") -ann $credits[$i + 6]
+                    -bgc $gMAX_bgControl[0] $gMAX_bgControl[1] $gMAX_bgControl[2]`;
+                formLayout -e -af $bar "left" 0 -af $bar "top" 0 -af $icon "left" 16 -af $icon "top" 17
+                    -af $visit "right" 12 -af $visit "top" 21 -af $words "left" 64 -af $words "top" 4 -ac $words "right" 8 $visit $card;
+            setParent ..;
+        }
+        string $foot = `formLayout -h 44`;
+            int $hidden = MAX_CreditsHidden();
+            string $again = `checkBox -h 20 -v $hidden -l "Don't show for a week" MAX_CreditsWeek`;
+            string $ok = `button -w 120 -h 32 -l "OK" -c "MAX_CreditsHide(\`checkBox -q -v MAX_CreditsWeek\`); evalDeferred(\"deleteUI MAX_CreditsWindow\")"
+                -bgc $gMAX_cActive[0] $gMAX_cActive[1] $gMAX_cActive[2]`;
+        setParent ..;
+        formLayout -e -af $again "left" 12 -af $again "top" 10 -af $ok "right" 8 -af $ok "top" 4 $foot;
+    showWindow MAX_CreditsWindow;
+}
+MAX_CreditsCMD();

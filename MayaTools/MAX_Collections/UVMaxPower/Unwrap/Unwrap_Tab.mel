@@ -1,0 +1,192 @@
+//UV Max Power - Unwrap tab: the frames Auto Unwrap, Unwrap, Stack / Pack, Straighten (with Straighten Edges and its Options).
+//Add a frame: copy a UVMP_Frame block (header colour, open / closed remembered), close it with
+//setParent ..; twice, keep the controls' names unique (UVMP_Unwrap*). Commands: *_Buttons.mel.
+//Part of the library (procedures, plus a run-alone line at the end), sourced by UVMaxPowerLib.mel.
+
+global proc UVMP_UnwrapTab()
+{
+    columnLayout -adj 1 -rowSpacing 4;
+        UVMP_Frame("Auto Unwrap", "Frame_unwrap");
+            columnLayout -adj 1 -rowSpacing 4;
+                checkBox -l "Straighten grid shells (step 5)" -v (UVMP_OptInt("UnwrapStraight", 1))
+                    -ann "On: a shell whose faces make a full rectangle grid (quads, or quads split into 2 triangles) is laid as a straight grid, unfolded along one direction, then straightened again (less stretch). Off: step 5 is skipped."
+                    -cc "optionVar -iv UVMP_UnwrapStraight `checkBox -q -v UVMP_UnwrapStraightCB`" UVMP_UnwrapStraightCB;
+                checkBox -l "Auto detect mirror meshes (step 9)" -v (UVMP_OptInt("UnwrapMirror", 1))
+                    -ann "On: a mesh with two mirrored halves gets the same UVs on both halves (stacked). Off: step 9 is skipped."
+                    -cc "optionVar -iv UVMP_UnwrapMirror `checkBox -q -v UVMP_UnwrapMirrorCB`" UVMP_UnwrapMirrorCB;
+                checkBox -l "Stack similar shells (steps 10-12)" -v (UVMP_OptInt("UnwrapStack", 1))
+                    -ann "On: inside each mesh, shells of the same shape are stacked (moved only, mirror-image shapes stay apart), the stacks oriented again, then the mesh's pieces packed into a square keeping the stacks. Off: steps 10-12 are skipped."
+                    -cc "optionVar -iv UVMP_UnwrapStack `checkBox -q -v UVMP_UnwrapStackCB`" UVMP_UnwrapStackCB;
+                checkBox -l "Delete history after (step 15)" -v (UVMP_OptInt("UnwrapClean", 1))
+                    -ann "Deletes the history nodes Auto Unwrap itself made, so the scene stays light. Only on meshes that had no history before: a mesh with its own history, a skin or a blend shape is never touched. Ctrl+Z still undoes the whole Auto Unwrap."
+                    -cc "optionVar -iv UVMP_UnwrapClean `checkBox -q -v UVMP_UnwrapCleanCB`" UVMP_UnwrapCleanCB;
+                //Auto Unwrap button (stretches) + square info button on its right: the steps in a window
+                string $autoRow = `formLayout`;
+                    string $autoBT = `button -h 40 -l "Auto Unwrap (per mesh)"
+                        -ann "One undo step. More than 100 meshes: the 4 tiles U / V 0-2, 0-1 first. A progress window shows the step (Esc cancels between steps); the time of each step is printed in the Script Editor."
+                        -c "UVMP_AutoUnwrap()"`;
+                    UVMP_InfoButton($autoRow, $autoBT, 40, "What Auto Unwrap does (the steps)", "UVMP_UnwrapStepsWindow()");
+                setParent ..;
+                UVMP_Green($autoBT);
+            setParent ..;
+        setParent ..;
+        //tools on their own (each one undo step). Buttons with -rpt 1 (G repeats them) get the repeat look.
+        //Unwrap: edges and normals
+        UVMP_Frame("Unwrap", "Frame_unwrapEdit");
+          columnLayout -adj 1 -rowSpacing 4;
+            //Maya's icons (UVMP_ButtonIcon: an icon an older Maya lacks leaves the text only); labels on 2 lines,
+            string $mapRow = `formLayout`;
+                string $planar = `iconTextButton -h 36 -rpt 1 -style "textOnly" -l "Planar from\nCamera"
+                    -ann "Selected faces (or whole meshes) projected flat as the view sees them (its direction, no perspective): one new shell, the same UV area as before (same texel), where the faces were. G repeats it."
+                    -c "UVMP_UnwrapPython(\"planar\")"`;
+                string $cutSew = `iconTextButton -h 36 -rpt 1 -style "textOnly" -l "Cut / Sew\nToggle"
+                    -ann "Selected edges: one of them is already a UV seam -> all are softened and sewn (Move and Sew); none is -> all are cut. One undo step. G repeats it."
+                    -c "UVMP_UnwrapCutSew()"`;
+            setParent ..;
+            UVMP_Row($mapRow, 2);
+            UVMP_ButtonIcon($planar, "polyCameraUVs.png");
+            UVMP_ButtonIcon($cutSew, "CutSewUVTool.png");  //Maya's Cut and Sew UV Tool icon (13/12; was a drawn cut + sew pair)
+            UVMP_RepeatLookIcon($planar);
+            UVMP_RepeatLookIcon($cutSew);
+            string $editRow = `formLayout`;
+                string $soften = `iconTextButton -h 36 -rpt 1 -style "textOnly" -l "Soften Inner\nEdges"
+                    -ann "Soft normals on every edge inside a UV shell (not on UV seams, which stay as they are). Select meshes (all their shells) or faces / UVs (their shells only). G repeats it."
+                    -c "UVMP_UnwrapSoftenInner()"`;
+                string $harden = `iconTextButton -h 36 -rpt 1 -style "textOnly" -l "Harden UV\nSeams"
+                    -ann "Hard normals on every edge where the UVs are cut (UV seams, needed for a clean normal map bake); edges inside the shells stay as they are. Select meshes (all their shells) or faces / UVs (the seams around and in their shells only). G repeats it."
+                    -c "UVMP_UnwrapPython(\"harden\")"`;
+            setParent ..;
+            UVMP_Row($editRow, 2);
+            string $insideRow = `formLayout`;
+                string $inside = `iconTextButton -h 36 -rpt 1 -style "textOnly" -l "Unfold\nInside"
+                    -ann "Unfold the UVs inside the shells; each shell's border stays exactly where it is. Select meshes (all their shells) or faces / UVs (their shells only). G repeats it."
+                    -c "UVMP_UnwrapPython(\"unfold\")"`;
+            setParent ..;
+            UVMP_Row($insideRow, 2);
+            UVMP_ButtonIcon($soften, "polySoftEdge.png");
+            UVMP_ButtonIcon($harden, "polyHardEdge.png");
+            UVMP_ButtonIcon($inside, "textureEditorUnfoldUVsLarge.png");
+            UVMP_RepeatLookIcon($soften);
+            UVMP_RepeatLookIcon($harden);
+            UVMP_RepeatLookIcon($inside);
+            checkBox -l "Planar: snap to axis" -v (UVMP_OptInt("PlanarSnap", 1))
+                -ann "On: Planar from Camera uses the front / side / top direction nearest to the view (a perspective view that is a bit turned gives a straight projection). Off: exactly as the camera looks."
+                -cc "optionVar -iv UVMP_PlanarSnap #1" UVMP_PlanarSnapCB;
+          setParent ..;
+        setParent ..;
+        //Stack / Pack: whole meshes, the same code as steps 10-14 of Auto Unwrap
+        UVMP_Frame("Stack / Pack", "Frame_unwrapPack");
+          columnLayout -adj 1 -rowSpacing 4;
+            string $packRow = `formLayout`;
+                string $unstack = `iconTextButton -h 36 -rpt 1 -style "textOnly" -l "Unstack"
+                    -ann "Like step 12 of Auto Unwrap: the selected shells packed into a square where they lie, nothing on top of another, with the Shell padding (top of the panel) between them. Stacks (similar / mirror shells lying exactly on each other) always move as one; groups / pins too while 'Select + move whole Group / Pin' is on. Shells / UVs / faces selected: only their shells (with their stack / group), the other shells stay; a mesh selected as an object: all its shells. G repeats it."
+                    -c "UVMP_UnwrapPack(\"unstack\")"`;
+                string $stack = `iconTextButton -h 36 -rpt 1 -style "textOnly" -l "Stack\nSimilar"
+                    -ann "Like step 10 of Auto Unwrap: inside each mesh, selected shells of the same shape (faces paired one to one along the mesh, not by the nearest points) are stacked by moving only (never turned; flipped only with \"mirrored too\" on), each UV exactly on its pair; nothing is turned, so a layout made by hand stays as it is. Shells / UVs / faces selected: only those shells, stacked among themselves; a mesh selected as an object: all its shells. Afterwards only the shells that were stacked (each one and its twin) are selected; nothing stacked: the selection stays. Unstack afterwards closes the gaps. G repeats it."
+                    -c "UVMP_UnwrapPack(\"stack\")"`;
+            setParent ..;
+            UVMP_Row($packRow, 2); //2 columns (15/12): Pack Meshes on the next row
+            string $packRow2 = `formLayout`;
+                string $pack = `iconTextButton -h 36 -rpt 1 -style "textOnly" -l "Pack\nMeshes"
+                    -ann "Like steps 13-14 of Auto Unwrap: one scale for all the selected meshes (same texel), each mesh into its own block, packed in 0-1. G repeats it."
+                    -c "UVMP_UnwrapPack(\"pack\")"`;
+            setParent ..;
+            UVMP_Row($packRow2, 2);
+            UVMP_ButtonIcon($unstack, "polyUnstackShell.png");
+            UVMP_ButtonIcon($stack, "polyStackSimilarShells.png");
+            UVMP_ButtonIcon($pack, "polyLayoutUVLarge.png");
+            UVMP_RepeatLookIcon($unstack);
+            UVMP_RepeatLookIcon($stack);
+            UVMP_RepeatLookIcon($pack);
+            checkBox -l "Stack Similar: scale to fit (up to 10%)" -v (UVMP_OptInt("StackScale", 1))
+                -ann "On: a shell of the same shape but up to 10% bigger or smaller is scaled onto its twin too (Stack Similar button and step 10 of Auto Unwrap). Off: only shells of the same size (within 1%) stack."
+                -cc "optionVar -iv UVMP_StackScale #1" UVMP_StackScaleCB;
+            checkBox -l "Stack Similar: mirrored too" -v (UVMP_OptInt("StackMirror", 1))
+                -ann "On: a shell that is the mirror image of another (flipped across U or V, e.g. the left and right ear unfolded apart) is flipped onto it, each UV on its pair (Stack Similar button and step 10 of Auto Unwrap). Its texture then shows mirrored on the mesh (text reads backwards; the normal map must allow mirrored UVs). Off: mirror images stay apart."
+                -cc "optionVar -iv UVMP_StackMirror #1" UVMP_StackMirrorCB;
+          setParent ..;
+        setParent ..;
+        //Straighten: selected meshes, or faces / UVs of some shells; Straighten Edges (kept edges, the
+        //former Keep Straight frame) with its list / Add / Remove / Corner angle in a sub frame
+        UVMP_Frame("Straighten", "Frame_unwrapTools");
+            columnLayout -adj 1 -rowSpacing 4;
+                //iconTextButton -rpt 1: G repeats the button (Maya's button has no -rpt)
+                //Smart Straighten: one of the buttons below, by the selection + info button (its window)
+                string $smartRow = `formLayout`;
+                    string $smart = `iconTextButton -h 40 -rpt 1 -style "iconAndTextHorizontal"
+                        -i (UVMP_Dir() + "icons/straighten-smart.svg") -l "Smart Straighten"
+                        -ann "Runs the button below that fits the selection. Whole shells (all their UVs or faces) or meshes: Straighten grid shells (any shape). Exactly 4 UVs on the outer border of each shell: Straighten border, with these corners. Edges: Straighten Edges. Shells that do not fit are skipped; none fits: a warning, nothing changes. G repeats it."
+                        -c "UVMP_SmartStraighten()"`;
+                    UVMP_InfoButton($smartRow, $smart, 40, "How to use Smart Straighten (what to select, with pictures)", "UVMP_SmartWindow()");
+                setParent ..;
+                separator -h 6 -style "in";
+                string $rect = `iconTextButton -h 36 -rpt 1 -style "iconAndTextHorizontal"
+                    -i (UVMP_Dir() + "icons/straighten-grid-shell-rectangle.svg")
+                    -l "Straighten grid shells\n(rectangle shape)"
+                    -ann "Shells that are a full rectangle of quads (or quads split into 2 triangles), like step 5 of Auto Unwrap: laid as a straight grid, unfolded along one direction, straightened again. A few lone triangles / n-gons (an edge loop ending inside, a quad split into a fan) are unfolded around the grid. Select meshes (all their shells), UVs (their whole shells) or faces (only those faces make the grid, the rest of their shell is unfolded around it). G repeats it."
+                    -c "UVMP_UnwrapStraighten(0)"`;
+                string $any = `iconTextButton -h 36 -rpt 1 -style "iconAndTextHorizontal"
+                    -i (UVMP_Dir() + "icons/straighten-grid-shell-any.svg")
+                    -l "Straighten grid shells\n(any shape)"
+                    -ann "The same for a square grid of any shape: L, steps, a bent strip, a frame with a hole (quads, or quads split into 2 triangles); lone triangles / n-gons (cut corners, edge loops ending halfway) are unfolded around the straight grid when the grid is most of the shell. Select meshes (all their shells), UVs (their whole shells) or faces (only those faces make the grid, the rest of their shell is unfolded around it). G repeats it."
+                    -c "UVMP_UnwrapStraighten(1)"`;
+                string $border = `iconTextButton -h 36 -rpt 1 -style "iconAndTextHorizontal"
+                    -i (UVMP_Dir() + "icons/straighten-grid-border.svg")
+                    -l "Straighten border\n(rectangle outline)"
+                    -ann "Any shell (not only a grid): its outer border laid as a rectangle (sides as long as in 3D, points spaced by their 3D edges, same UV area and place), the inside unfolded with that border kept. Corners: select 4 UVs of the border, else the 4 sharpest turns are used. Holes inside stay free. Faces selected: the outline of those faces becomes the rectangle, the rest of their shell is unfolded around it. G repeats it."
+                    -c "UVMP_UnwrapPython(\"border\")"`;
+                UVMP_RepeatLookIcon($smart);
+                UVMP_Green($smart);
+                UVMP_RepeatLookIcon($rect);
+                UVMP_RepeatLookIcon($any);
+                UVMP_RepeatLookIcon($border);
+                //Straighten Edges (stretches) + square info button on its right: how it works
+                string $lockRow = `formLayout`;
+                    string $straightLock = `iconTextButton -h 36 -rpt 1 -style "iconAndTextHorizontal"
+                        -i (UVMP_Dir() + "icons/straighten-edges.svg") -l "Straighten Edges"
+                        -ann "Edges selected: those edges at once, on their UV shell's side (no Add needed). Else whole UV shells selected (UV Shell selection, or all their faces / UVs): their kept edges (the lit rows in Straighten Edges Options). Anything else, or nothing: nothing is done. Each line laid straight on U or V at the shell's texel, where it was. Lines split at corners (L: turning more than the Corner angle) and joints (T, +); lines meeting square get U and V. The shell is relaxed with those lines kept straight: lines may move and their points slide; only those shells change, their size and place stay; a flipped (mirrored) shell stays flipped. Round loops without a corner are left alone. G repeats it."
+                        -c "UVMP_KeepStraighten()"`;
+                    UVMP_InfoButton($lockRow, $straightLock, 36, "What Straighten Edges does (how to use it, the steps)", "UVMP_KeepStepsWindow()");
+                setParent ..;
+                UVMP_RepeatLookIcon($straightLock);
+                //Straighten Edges Options: kept edges (one row per UV shell), Add / Remove, Corner angle.
+                //Closed each time the panel opens (25/12); not remembered, so not a UVMP_Frame
+                frameLayout -l "Straighten Edges Options" -mw 4 -mh 4 -cll 1 -cl 1
+                    -ec "evalDeferred -lowestPriority \"UVMP_ShowNow\"" UVMP_KeepFrame;
+                UVMP_Header("UVMP_KeepFrame");
+                    columnLayout -adj 1 -rowSpacing 2;
+                        textScrollList -h 90 -ams 1 -sc "UVMP_KeepSelect()"
+                            -ann "One row per UV shell: its kept edges. A row lights up while its UV shell is selected whole (UV Shell selection, or all its faces / UVs). Click: select its edges." UVMP_LockList;
+                        string $lr1 = `formLayout`;
+                            string $keepAdd = `button -h 28 -l "Add" -c "UVMP_KeepAdd()"
+                                -ann "Keep the selected edges straight, on their UV shell's side. A seam edge has two sides: it goes to the shell most of the selected edges belong to (a shell still selected nearby does not pull it). Only the seam two shells share selected: select a UV / face of the shell you want with the edges. G repeats it."`;
+                            button -h 28 -l "Remove" -c "UVMP_KeepRemove()" -ann "Take the selected edges out (of the lit rows only, when some are lit). No edge selected: delete the lit rows (select their UV shell, or click them). A row without edges is deleted.";
+                        setParent ..; UVMP_Row($lr1, 2);
+                        UVMP_RepeatLook($keepAdd);
+                        //corner angle of Straighten Edges (remembered, optionVar UVMP_KeepCorner)
+                        string $annCorner = "Straighten Edges splits a line where it turns more than this in 3D (an L corner): the two parts get U and V. Smaller: more corners; larger: gentle bends stay one straight line. Default 60.";
+                        UVMP_FieldRow("Corner angle", $annCorner);
+                            intField -w 50 -min 1 -max 179 -v (UVMP_OptInt("KeepCorner", 60))
+                                -cc "optionVar -iv UVMP_KeepCorner #1" -ann $annCorner UVMP_KeepCornerIF;
+                        UVMP_RowEnd("degrees");
+                    setParent ..;
+                setParent ..;
+            setParent ..;
+        setParent ..;
+        //the selected shells only, each on its own (from the Layout tab, 25/12)
+        UVMP_Frame("Snap and Align", "Frame_snapAlign");
+            columnLayout -adj 1 -rowSpacing 3;
+                UVMP_SnapPaddingRow();       //Snap to Padding (Check Padding: the Check tab)
+                UVMP_MoveSnapRow();          //check box: a moved shell lands on the padding grid
+                separator -h 8 -style "in";
+                UVMP_AlignRow();             //the 7 align icons
+            setParent ..;
+        setParent ..;
+    setParent ..;
+}
+
+//Run on its own (pasted in the Script Editor, or sourced alone): load the whole tool and open it.
+//Skipped while UVMaxPowerLib.mel loads the parts ($gUVMP_Loading = 1). The path is written
+//here, not through UVMP_Dir(): the library (and its helper) may not be loaded yet.
+global int $gUVMP_Loading;
+if (!$gUVMP_Loading) eval("source \"" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/UVMaxPower/UVMaxPowerLib.mel\"");

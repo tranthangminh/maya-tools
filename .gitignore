@@ -1,0 +1,13 @@
+# Packed release and backup of the original scripts
+*.zip
+
+# Python cache
+__pycache__/
+*.pyc
+
+# A user's own shortcuts
+MayaTools/MAX_Collections/ShortcutMaster/Data/
+
+Thumbs.db
+desktop.ini
+.DS_Store

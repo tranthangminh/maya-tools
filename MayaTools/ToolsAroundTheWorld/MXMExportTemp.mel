@@ -1,0 +1,3 @@
+//Buttons of older Max_Model shelves call this file. The tool is MAX_Collections/FBX/max_fbx.py
+eval("source \"" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/FBX/MAX_Fbx.mel\"");
+eval("MAX_Fbx(\"export_temp()\")");

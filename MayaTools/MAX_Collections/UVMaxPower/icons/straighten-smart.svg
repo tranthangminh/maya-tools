@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Smart Straighten: a magic wand. Presentation attributes only (no <style>): Maya 2018/2019 (Qt 5.6) draw it too. -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 32 32" width="32" height="32">
+  <line x1="4.5" y1="27.5" x2="18.5" y2="13.5" stroke="#3a3a3a" stroke-width="5" stroke-linecap="round" />
+  <line x1="16" y1="16" x2="18.5" y2="13.5" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" />
+  <polygon points="24 1.5 25.6 6.4 30.5 8 25.6 9.6 24 14.5 22.4 9.6 17.5 8 22.4 6.4" fill="#ffff00" stroke="#3a3a3a" stroke-linejoin="round" />
+  <polygon points="10.5 3 11.5 6 14.5 7 11.5 8 10.5 11 9.5 8 6.5 7 9.5 6" fill="#ffff00" stroke="#3a3a3a" stroke-linejoin="round" />
+  <polygon points="26 18 27 21 30 22 27 23 26 26 25 23 22 22 25 21" fill="#ffff00" stroke="#3a3a3a" stroke-linejoin="round" />
+</svg>

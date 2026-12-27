@@ -1,0 +1,319 @@
+//Pivot & Transform: move the pivot of the selected objects (Match, GET / PASTE, Xmax... Zmin), match or copy
+//transforms from the object selected last. MAX Collections > Model > Tools; works on its own too (paste or source it).
+//MATCH moves the object to the last one's values. COPY gives the object the last one's values and the shape
+//stays where it is (only its axes change).
+//Lengths: Maya's commands read and write the working unit. A manipulator's position is always cm, whatever
+//the working unit: the pivot kept by GET is in cm, PT_unit() converts.
+PivotTranformTool;
+
+//One working unit in cm (mm 0.1, m 100...)
+global proc float PT_unit(){
+    string $cm = `convertUnit -toUnit "cm" "1"`;   //"100cm"
+    return (float)`match "[0-9.]*" $cm`;
+}
+
+//The selected objects, long names; for components the object they belong to
+global proc string[] PT_objects(){
+    string $out[];
+    string $picked[] = `ls -sl -o -l`;
+    for ($i in $picked){
+        if (`objectType -isAType "shape" $i`){
+            string $up[] = `listRelatives -p -f $i`;
+            $i = $up[0];
+        }
+        if (`objectType -isAType "transform" $i` && !stringArrayContains($i, $out)) $out[size($out)] = $i;
+    }
+    return $out;
+}
+
+//The selected components of one object (empty: the object itself is selected)
+global proc string[] PT_components(string $obj){
+    string $out[];
+    string $shapes[] = `listRelatives -s -f $obj`;
+    string $picked[] = `ls -sl -l`;
+    for ($i in $picked){
+        string $node = `match "^[^.]*" $i`;
+        if ($node != $i && ($node == $obj || stringArrayContains($node, $shapes))) $out[size($out)] = $i;
+    }
+    return $out;
+}
+
+//World bounding box of an object (with its children) or of components, by their real points: for a rotated
+//object exactWorldBoundingBox gives the box of its turned box, bigger than the object
+global proc float[] PT_box(string $obj, string $parts[]){
+    string $points[];
+    if (size($parts)) $points = `polyListComponentConversion -tv $parts`;
+    else {
+        string $shapes[] = `ls -l -dag -ni -type geometryShape $obj`;
+        for ($i in $shapes) $points[size($points)] = (`nodeType $i` == "mesh") ? ($i + ".vtx[*]") : $i;
+    }
+    if (!size($points)) $points = (size($parts)) ? $parts : {$obj};
+    return `exactWorldBoundingBox $points`;
+}
+
+//The pivot the current tool shows, in cm (Move, Rotate or Scale, moved by hand or not). Another tool: the pivot
+//of the last object, or the middle of the selected components.
+global proc float[] PT_shownPivot(){
+    string $tool = `currentCtx`;
+    if ($tool == "moveSuperContext") return `manipMoveContext -q -p Move`;
+    if ($tool == "RotateSuperContext") return `manipRotateContext -q -p Rotate`;
+    if ($tool == "scaleSuperContext") return `manipScaleContext -q -p Scale`;
+    string $objs[] = PT_objects();
+    string $obj = $objs[size($objs) - 1];
+    float $p[] = `xform -q -ws -rp $obj`;
+    string $parts[] = PT_components($obj);
+    if (size($parts)){
+        float $box[] = PT_box($obj, $parts);
+        $p = {($box[0] + $box[3]) / 2, ($box[1] + $box[4]) / 2, ($box[2] + $box[5]) / 2};
+    }
+    float $cm = PT_unit();
+    return {$p[0] * $cm, $p[1] * $cm, $p[2] * $cm};
+}
+
+global proc GetPivotPosCMD(){
+    global float $gMAX_ptPivot[];
+    if (!size(PT_objects())){
+        warning "Pivot & Transform: select an object or components first.";
+        return;
+    }
+    $gMAX_ptPivot = PT_shownPivot();
+    float $cm = PT_unit();
+    select -cl;
+    print ("Pivot & Transform: got pivot " + ($gMAX_ptPivot[0] / $cm) + " " + ($gMAX_ptPivot[1] / $cm) + " " + ($gMAX_ptPivot[2] / $cm)
+        + " " + `currentUnit -q -l` + ". Select the objects, then PASTE.\n");
+}
+
+//$p in cm
+global proc PastePivotPosCMD(float $p[]){
+    string $objs[] = PT_objects();
+    if (size($p) < 3) warning "Pivot & Transform: GET a pivot position first.";
+    else if (!size($objs)) warning "Pivot & Transform: select the objects first.";
+    else {
+        float $cm = PT_unit();
+        xform -ws -piv ($p[0] / $cm) ($p[1] / $cm) ($p[2] / $cm) $objs;
+    }
+}
+
+//The pivot shown now (moved by hand, or of the selected components) becomes the pivot of the object
+global proc SetShownPivotCMD(){
+    string $objs[] = PT_objects();
+    if (!size($objs)){
+        warning "Pivot & Transform: select an object or components first.";
+        return;
+    }
+    float $p[] = PT_shownPivot();
+    for ($i in $objs) maintainActiveChangeSelectMode $i 1;
+    select -r $objs;
+    PastePivotPosCMD($p);
+}
+
+//$axis 0 / 1 / 2 = X / Y / Z, $plusMinus 1 = max. Components selected: their limits, for the pivot of their object
+global proc PT_minMax(int $axis, int $plusMinus){
+    string $objs[] = PT_objects();
+    if (!size($objs)) warning "Pivot & Transform: select objects or components first.";
+    int $center = (`optionVar -exists MAX_ptCenter`) ? `optionVar -q MAX_ptCenter` : 1;
+    for ($i in $objs){
+        string $parts[] = PT_components($i);
+        float $box[] = PT_box($i, $parts);
+        if ($center && !size($parts)) xform -ws -p true -cp $i;
+        float $p[] = `xform -q -ws -sp $i`;
+        if ($center && size($parts)) $p = {($box[0] + $box[3]) / 2, ($box[1] + $box[4]) / 2, ($box[2] + $box[5]) / 2};
+        $p[$axis] = $box[$axis + 3 * $plusMinus];
+        xform -ws -piv $p[0] $p[1] $p[2] $i;
+    }
+}
+
+//The old name, for keys recorded with it (the Ari tools have a minMax of their own)
+global proc minMax(int $axis, int $plusMinus){ PT_minMax($axis, $plusMinus); }
+
+//$typeMatch: pivot / position / rotate / scale / all (position, rotate and scale)
+global proc MatchTranformCMD(string $typeMatch){
+    string $objs[] = PT_objects();
+    if (size($objs) < 2) warning "Pivot & Transform: select the objects, then the one to match last.";
+    else if ($typeMatch == "pivot") matchTransform -piv $objs;
+    else if ($typeMatch == "position") matchTransform -pos $objs;
+    else if ($typeMatch == "rotate") matchTransform -rot $objs;
+    else if ($typeMatch == "scale") matchTransform -scl $objs;
+    else matchTransform -pos -rot -scl $objs;
+}
+
+//One object gets $src's world position / rotation, or its scale; the shape stays.
+//Freezing under a group that has $src's values gives the object these values.
+proc PT_copyOne(string $obj, string $src, int $move, int $turn, int $size){
+    string $name = `match "[^|]*$" $obj`;
+    string $parent[] = `listRelatives -p -f $obj`;
+    float $scale[] = `getAttr ($obj + ".scale")`;
+    if ($size) $scale = `getAttr ($src + ".scale")`;
+    if ($move || $turn){
+        string $beside[];
+        if (size($parent)) $beside = `listRelatives -c -f $parent[0]`;
+        else $beside = `ls -l -assemblies`;
+        int $place = stringArrayFind($obj, 0, $beside);
+        string $group = `createNode -ss transform`;
+        if ($turn){
+            float $ro[] = `xform -q -ws -ro $src`;
+            setAttr ($group + ".rotateOrder") `getAttr ($src + ".rotateOrder")`;
+            xform -ws -ro $ro[0] $ro[1] $ro[2] $group;
+        }
+        if ($move){
+            float $t[] = `xform -q -ws -t $src`;
+            xform -ws -t $t[0] $t[1] $t[2] $group;
+        }
+        parent $obj $group;
+        $group = "|" + $group;
+        makeIdentity -apply 1 -t $move -r $turn -s $turn -n 0 -pn 1 ($group + "|" + $name);
+        if (size($parent)) parent ($group + "|" + $name) $parent[0];
+        else parent -w ($group + "|" + $name);
+        delete $group;
+        reorder -f $obj;
+        if ($place > 0) reorder -r $place $obj;
+    }
+    if ($turn || $size){
+
+        makeIdentity -apply 1 -t 0 -r 0 -s 1 -n 0 -pn 1 $obj;
+        setAttr ($obj + ".scale") (1 / $scale[0]) (1 / $scale[1]) (1 / $scale[2]);
+        makeIdentity -apply 1 -t 0 -r 0 -s 1 -n 0 -pn 1 $obj;
+        setAttr ($obj + ".scale") $scale[0] $scale[1] $scale[2];
+    }
+}
+
+global proc int PT_flat(string $obj){
+    float $s[] = `getAttr ($obj + ".scale")`;
+    return (abs($s[0]) < 1e-9 || abs($s[1]) < 1e-9 || abs($s[2]) < 1e-9);
+}
+
+//Why an object cannot be frozen ("" = it can): something locked or animated, an instance, or scale 0
+global proc string PT_cannot(string $obj){
+    string $all[] = `ls -l -dag -ni $obj`;
+    for ($i in $all){
+        string $up[] = `listRelatives -allParents -f $i`;
+        if (size($up) > 1) return "is an instance";
+        if (!`objectType -isAType "transform" $i`) continue;
+        for ($attr in {".tx", ".ty", ".tz", ".rx", ".ry", ".rz", ".sx", ".sy", ".sz"})
+            if (!`getAttr -settable ($i + $attr)`) return ("has a locked or animated value (" + $attr + ")");
+        if (PT_flat($i)) return "has scale 0";
+    }
+    return "";
+}
+
+//$typeMatch: translate / rotate / scale / all
+global proc CopyTranformCMD(string $typeMatch){
+    string $objs[] = PT_objects();
+    if (size($objs) < 2){
+        warning "Pivot & Transform: select the objects, then the one to copy from last.";
+        return;
+    }
+    string $src = $objs[size($objs) - 1];
+    int $all = ($typeMatch == "all");
+    string $why = "";
+    for ($i = 0; $i < size($objs) - 1 && $why == ""; $i++){
+        $why = PT_cannot($objs[$i]);
+        if ($why != "") $why = `match "[^|]*$" $objs[$i]` + " " + $why;
+    }
+    if (($all || $typeMatch == "scale") && PT_flat($src)) $why = "the last object has scale 0";
+    if ($why != ""){
+        warning ("Pivot & Transform: " + $why + ". Nothing was changed.");
+        return;
+    }
+    int $bad = 0;
+    undoInfo -openChunk -chunkName "Copy Transform";
+    select -r $objs; //never an empty undo step
+    for ($i = 0; $i < size($objs) - 1 && !$bad; $i++)
+        $bad = catch(PT_copyOne($objs[$i], $src, $all || $typeMatch == "translate", $all || $typeMatch == "rotate", $all || $typeMatch == "scale"));
+    if (!$bad) select -r $objs;
+    undoInfo -closeChunk;
+    if ($bad){
+        if (`undoInfo -q -state`) undo;
+        warning "Pivot & Transform: an object could not be frozen, see the Script Editor. Nothing was changed.";
+    }
+}
+
+//A row of equal buttons
+global proc PT_row(string $form, int $columns){
+    string $kids[] = `formLayout -q -childArray $form`;
+    for ($i = 0; $i < size($kids); $i++){
+        int $col = $i % $columns;
+        formLayout -e -attachPosition $kids[$i] "left" ($col > 0) (trunc($col * 100.0 / $columns + 0.5))
+            -attachPosition $kids[$i] "right" 0 (trunc(($col + 1) * 100.0 / $columns + 0.5)) $form;
+        if ($i < $columns) formLayout -e -attachForm $kids[$i] "top" 0 $form;
+        else formLayout -e -attachControl $kids[$i] "top" 1 $kids[$i - $columns] $form;
+    }
+}
+
+//$color: background; $icon "" = text only; $again 1 = G repeats it
+global proc PT_button(string $label, string $icon, float $color[], int $again, string $cmd, string $ann){
+    iconTextButton -l $label -h 36 -bgc $color[0] $color[1] $color[2] -i1 $icon -st (($icon == "") ? "textOnly" : "iconAndTextHorizontal")
+        -rpt $again -c $cmd -ann $ann;
+}
+
+global proc PivotTranformTool(){
+    if (`window -exists PivotTranformTool`) deleteUI PivotTranformTool;
+    if (`windowPref -exists PivotTranformTool`) windowPref -remove PivotTranformTool;
+    //MayaTools colours (MAX_Collections_Theme.mel): frames in the Model tab colour, X / Y / Z red / green / blue
+    string $maxDir = `internalVar -uad` + "scripts/MayaTools/MAX_Collections/";
+    if (`filetest -f ($maxDir + "MAX_Collections_Theme.mel")`) { eval("source \"" + $maxDir + "MAX_Collections_Theme.mel\""); MAX_ThemeInitCMD(); }
+    if (`filetest -f ($maxDir + "MAX_Collections_Widgets.mel")`) catch(eval("source \"" + $maxDir + "MAX_Collections_Widgets.mel\""));
+    global float $gMAX_headerModel[], $gMAX_cRed[], $gMAX_cGreen[], $gMAX_cBlue[], $gMAX_cYellowBg[], $gMAX_bgControl[], $gMAX_repeatLast[];
+    //The same colours without MAX Collections
+    if (size($gMAX_bgControl) < 3) $gMAX_bgControl = {0.365, 0.365, 0.365};
+    if (size($gMAX_cBlue) < 3) $gMAX_cBlue = {0.471, 0.584, 0.812};
+    if (size($gMAX_cGreen) < 3) $gMAX_cGreen = {0.373, 0.678, 0.533};
+    if (size($gMAX_cRed) < 3) $gMAX_cRed = {0.914, 0.349, 0.361};
+    if (size($gMAX_cYellowBg) < 3) $gMAX_cYellowBg = {0.369, 0.359, 0.265};
+    if (size($gMAX_headerModel) < 3) $gMAX_headerModel = {0.391, 0.336, 0.287};
+    if (size($gMAX_repeatLast) < 3) $gMAX_repeatLast = {0.314, 0.314, 0.314};
+    global float $gMAX_ptPivot[]; //GET / PASTE, cm
+
+    window -title "Pivot & Transform" -rtf 1 -mxb 0 -w 320 PivotTranformTool;
+    columnLayout -adj 1;
+        text -h 36 -l "Note: Last selected Object\nwill be used for MATCH and COPY" -bgc $gMAX_cYellowBg[0] $gMAX_cYellowBg[1] $gMAX_cYellowBg[2] -fn "fixedWidthFont";
+        frameLayout -l "Pivot" -bgc $gMAX_headerModel[0] $gMAX_headerModel[1] $gMAX_headerModel[2];
+            columnLayout -adj 1 -rs 1;
+                string $row = `formLayout`;
+                    PT_button("Match Pivot", "menuIconModify.png", $gMAX_bgControl, 0, "MatchTranformCMD(\"pivot\")", "The pivots go to the pivot of the object selected last");
+                    PT_button("Set Object's Pivot to\ncurrent showing Pivot", "menuIconModify.png", $gMAX_bgControl, 0, "SetShownPivotCMD()", "The pivot the Move / Rotate / Scale tool shows (moved by hand, or of the selected components) becomes the object's pivot");
+                    PT_button("GET\nPivot Position", "copySkinWeight.png", $gMAX_bgControl, 0, "GetPivotPosCMD()", "Keep the pivot position shown now, then deselect");
+                    PT_button("PASTE\nPivot Position", "copySkinWeight.png", $gMAX_bgControl, 0, "global float $gMAX_ptPivot[]; PastePivotPosCMD($gMAX_ptPivot);", "The pivots of the selected objects go to the position kept by GET");
+                setParent ..;
+                PT_row($row, 2);
+                separator -h 8 -style "in";
+                rowLayout -nc 2 -adj 1 -cat 2 "both" 0;
+                    text -l "";
+                    checkBox -h 24 -v ((`optionVar -exists MAX_ptCenter`) ? `optionVar -q MAX_ptCenter` : 1) -l "Move Pivot to Center" -cc "optionVar -iv MAX_ptCenter #1"
+                        -ann "On: the pivot goes to the center first, then to that side. Off: only along that axis" MoveCenterPivotCheckBox;
+                setParent ..;
+                $row = `formLayout`;
+                    string $ann = "The pivot to this side of each object, or of the selected components (G repeats it)";
+                    PT_button("Xmax", "", $gMAX_cRed, 1, "PT_minMax(0,1)", $ann);
+                    PT_button("Ymax", "", $gMAX_cGreen, 1, "PT_minMax(1,1)", $ann);
+                    PT_button("Zmax", "", $gMAX_cBlue, 1, "PT_minMax(2,1)", $ann);
+                    PT_button("Xmin", "", $gMAX_cRed, 1, "PT_minMax(0,0)", $ann);
+                    PT_button("Ymin", "", $gMAX_cGreen, 1, "PT_minMax(1,0)", $ann);
+                    PT_button("Zmin", "", $gMAX_cBlue, 1, "PT_minMax(2,0)", $ann);
+                setParent ..;
+                PT_row($row, 3);
+                $row = `formLayout`;
+                    PT_button("Center Pivot", "FreezeTransform", $gMAX_repeatLast, 1, "xform -ws -p true -cp", "The pivot to the center of each object (G repeats it)");
+                    PT_button("World Origin", "FreezeTransform", $gMAX_repeatLast, 1, "xform -ws -piv 0 0 0", "The pivot to 0 0 0 (G repeats it)");
+                setParent ..;
+                PT_row($row, 2);
+            setParent ..;
+        setParent ..;
+        frameLayout -l "Transform" -bgc $gMAX_headerModel[0] $gMAX_headerModel[1] $gMAX_headerModel[2];
+            $row = `formLayout`;
+                string $match = "The objects move to the last one's values", $copy = "The objects get the last one's values, their shapes stay where they are (only the axes change)";
+                PT_button("MATCH ALL", "menuIconModify.png", $gMAX_bgControl, 0, "MatchTranformCMD(\"all\")", $match);
+                PT_button("COPY ALL", "menuIconModify.png", $gMAX_bgControl, 0, "CopyTranformCMD(\"all\")", $copy);
+                PT_button("MATCH Position", "move_M.png", $gMAX_bgControl, 0, "MatchTranformCMD(\"position\")", $match);
+                PT_button("COPY Translate", "move_M.png", $gMAX_bgControl, 0, "CopyTranformCMD(\"translate\")", $copy);
+                PT_button("MATCH Rotate", "rotate_M.png", $gMAX_bgControl, 0, "MatchTranformCMD(\"rotate\")", $match);
+                PT_button("COPY Rotate", "rotate_M.png", $gMAX_bgControl, 0, "CopyTranformCMD(\"rotate\")", $copy);
+                PT_button("MATCH Scale", "scale_M.png", $gMAX_bgControl, 0, "MatchTranformCMD(\"scale\")", $match);
+                PT_button("COPY Scale", "scale_M.png", $gMAX_bgControl, 0, "CopyTranformCMD(\"scale\")", $copy);
+            setParent ..;
+            PT_row($row, 2);
+        setParent ..;
+    showWindow PivotTranformTool;
+    //repeat corner (icon bottom left) on every -rpt button, their colours kept
+    if (`exists maxMarkRepeatCorners`) catch(maxMarkRepeatCorners("PivotTranformTool"));
+}

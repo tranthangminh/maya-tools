@@ -1,0 +1,20 @@
+//MAX Collections - Check tab. Part of the library (procedures, plus a run-alone line at the end): MAX_CollectionsLib.mel
+//sources this file, MAXCollectionsUI calls MAX_CheckTabUI() inside the main tab layout.
+//The rows are the tool MAX Check (MAX_Collections/Check), which also opens in a window of its own.
+
+global proc MAX_CheckTabUI()
+{
+    columnLayout -w 275 -adj 1 Check;
+        string $tabStrip5 = `setParent -q`;
+        separator -style "none" -h 13; //room for the color strip
+        catch(maxColumnLayout($tabStrip5, "-topStrip cCyan")); //tab color strip, stays on top while scrolling
+        MAX_RunPythonModuleCMD("MAX_Collections/Check", "max_check", "build_check()");
+    setParent $tabStrip5;
+    setParent ..;
+}
+
+//Run on its own (pasted in the Script Editor, or sourced alone): load the whole tool and open it.
+//Skipped while MAX_CollectionsLib.mel loads the parts ($gMAX_PartsLoading = 1). The path is written
+//here: the library (and its helpers) may not be loaded yet.
+global int $gMAX_PartsLoading;
+if (!$gMAX_PartsLoading) eval("source \"" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/MAX_CollectionsLib.mel\"");

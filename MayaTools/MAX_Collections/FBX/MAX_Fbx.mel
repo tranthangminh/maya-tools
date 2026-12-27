@@ -1,0 +1,7 @@
+//Runs one function of max_fbx.py (next to this file) for the FBX buttons of the shelf.
+//e.g. MAX_Fbx("export_temp()"). Works without MAX Collections being open.
+global proc MAX_Fbx(string $call){
+    string $dir = `internalVar -uad` + "scripts/MayaTools/MAX_Collections/FBX";
+    python("import sys, importlib; _p = r'" + $dir + "'; _p in sys.path or sys.path.insert(0, _p); "
+        + "import max_fbx as _maxm; _maxm = (getattr(importlib, 'reload', None) or reload)(_maxm); _maxm." + $call);
+}

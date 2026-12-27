@@ -1,0 +1,80 @@
+//UV Max Power - Unwrap tab, Snap and Align frame: Align (moved from MAX Collections, UV > Unfold /
+//Align, same icons): the selected shells lined up on the box of the selection, each on its own.
+//Single UVs: Maya's own align (they land on one line).
+//Part of the library (procedures, plus a run-alone line at the end), sourced by UVMaxPowerLib.mel.
+
+global proc UVMP_AlignButton(string $icon, string $action, string $ann, int $h)
+{
+    iconTextButton -h $h -i $icon -rpt 1 -c ("UVMP_Align(\"" + $action + "\")")
+        -ann ("Align " + $ann + " of the selection's box. Whole shells, faces or objects selected: each shell moves on its own (only the selected ones; groups, pins and stacks play no part). Single UVs, edges or vertices: those UVs are put on one line (Maya's Align). G repeats it.");
+}
+
+global proc UVMP_AlignRow()
+{
+    rowLayout -nc 4 -adj 1;
+        iconTextButton -i "polyMatchUV.png" -l "Align" -st "iconAndTextHorizontal"
+            -ann "Select 2 or more shells, then an icon on the right";
+        string $middle = `formLayout -w 35`;
+            UVMP_AlignButton("UVAlignMiddleU.png", "avgU", "to the middle (U)", 35);
+            UVMP_AlignButton("UVAlignMiddleV.png", "avgV", "to the middle (V)", 35);
+        setParent ..; UVMP_Row($middle, 1);
+        columnLayout -adj 1;
+            iconTextButton -w 20 -i "UVEditorVAxis.png";
+        setParent ..;
+        //3 x 3: edges in the middle of each side, corners (13/12) = 2 edges at once
+        string $sides = `formLayout -w 92`;
+            UVMP_AlignButton(UVMP_Dir() + "icons/AlignUpLeft.png", "minU maxV", "to the top left corner", 25);
+            UVMP_AlignButton("UVAlignTop.png", "maxV", "to the top edge", 25);
+            UVMP_AlignButton(UVMP_Dir() + "icons/AlignUpRight.png", "maxU maxV", "to the top right corner", 25);
+            UVMP_AlignButton("UVAlignLeft.png", "minU", "to the left edge", 25);
+            UVMP_AlignButton(UVMP_Dir() + "icons/AlignCenter.png", "center", "to the centre (U and V)", 25);
+            UVMP_AlignButton("UVAlignRight.png", "maxU", "to the right edge", 25);
+            UVMP_AlignButton(UVMP_Dir() + "icons/AlignBottomLeft.png", "minU minV", "to the bottom left corner", 25);
+            UVMP_AlignButton("UVAlignBottom.png", "minV", "to the bottom edge", 25);
+            UVMP_AlignButton(UVMP_Dir() + "icons/AlignBottomRight.png", "maxU minV", "to the bottom right corner", 25);
+        setParent ..; UVMP_Row($sides, 3);
+    setParent ..;
+}
+
+//$action: minU, maxU, minV, maxV, avgU, avgV, center, or a corner "minU maxV" (2 edges). One undo step.
+global proc UVMP_Align(string $action)
+{
+    int $shells = (`selectMode -q -component` && `selectType -q -meshUVShell`);
+    undoInfo -openChunk -chunkName "UVMP_Align";
+    string $r = UVMP_Python("align_blocks('" + $action + "', " + $shells + ")");
+    if ($r == "UVS")
+    {
+        catch(UVMP_AlignUVs($action));
+        $r = "Align: the selected UVs.";
+    }
+    undoInfo -closeChunk;
+    if ($r == "") $r = "Error: Align failed, see Script Editor.";
+    UVMP_Status($r);
+}
+
+//Single UVs (edges / vertices: their UVs): Maya's alignUV, the selection stays
+global proc UVMP_AlignUVs(string $action)
+{
+    string $sel[] = `ls -sl -l`;
+    string $uvs[] = `polyListComponentConversion -toUV $sel`;
+    if (!size($uvs)) return;
+    select -r $uvs;
+    if ($action == "center")
+    {
+        alignUV "avgU";
+        alignUV "avgV";
+    }
+    else                                   //one edge, or a corner: its 2 edges
+    {
+        string $edges[];
+        tokenize $action " " $edges;
+        for ($e in $edges) alignUV $e;
+    }
+    select -r $sel;
+}
+
+//Run on its own (pasted in the Script Editor, or sourced alone): load the whole tool and open it.
+//Skipped while UVMaxPowerLib.mel loads the parts ($gUVMP_Loading = 1). The path is written
+//here, not through UVMP_Dir(): the library (and its helper) may not be loaded yet.
+global int $gUVMP_Loading;
+if (!$gUVMP_Loading) eval("source \"" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/UVMaxPower/UVMaxPowerLib.mel\"");

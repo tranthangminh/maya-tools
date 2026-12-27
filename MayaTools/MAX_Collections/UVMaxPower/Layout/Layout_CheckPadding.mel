@@ -1,0 +1,33 @@
+//UV Max Power - Unwrap tab, Snap to Padding. (Check Padding moved to the Check tab, row Padding,
+//15/12: Check/Check_Tab.mel; its numbers stay in Layout/Layout_CheckPadding.py.)
+//Part of the library (procedures, plus a run-alone line at the end), sourced by UVMaxPowerLib.mel.
+
+//The Snap to Padding button
+global proc UVMP_SnapPaddingRow()
+{
+    iconTextButton -h 26 -style "textOnly" -rpt 1 -l "Snap to Padding" -c "UVMP_SnapPadding"
+        -ann "Puts each selected shell's bounding box on the Shell padding grid (padding 8: lines every 8 px, like an 8 px checker): scaled across and up separately to 8, 16, 24... px and moved to the nearest grid lines (at most half a padding). Only the selected shells, each on its own (groups, pins and stacks play no part). The message says when shells end up closer than the padding. Ctrl+Z undoes it in one step. G repeats it."
+        UVMP_SnapPaddingBT;
+    UVMP_RepeatLookIcon("UVMP_SnapPaddingBT");
+}
+
+//Snap to Padding: the selected shells' boxes to multiples of the Shell padding, one undo step
+global proc UVMP_SnapPadding()
+{
+    undoInfo -openChunk -chunkName "UVMP_SnapPadding";
+    string $r = UVMP_Python("snap_padding(" + UVMP_Padding(0) + ", " + UVMP_MapSize() + ")");
+    undoInfo -closeChunk;
+    if ($r == "")
+    {
+        UVMP_Status("Error: Snap to Padding failed, see Script Editor.");
+        return;
+    }
+    UVMP_Status($r);
+    UVMP_TexelAfter();
+}
+
+//Run on its own (pasted in the Script Editor, or sourced alone): load the whole tool and open it.
+//Skipped while UVMaxPowerLib.mel loads the parts ($gUVMP_Loading = 1). The path is written
+//here, not through UVMP_Dir(): the library (and its helper) may not be loaded yet.
+global int $gUVMP_Loading;
+if (!$gUVMP_Loading) eval("source \"" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/UVMaxPower/UVMaxPowerLib.mel\"");

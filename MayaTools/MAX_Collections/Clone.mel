@@ -1,0 +1,3 @@
+//MAX Collections - Clone: the selected faces copied into a new mesh (FacesToMesh.mel).
+eval("source \"" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/FacesToMesh.mel\"");
+MAX_FacesToMeshCMD(0);

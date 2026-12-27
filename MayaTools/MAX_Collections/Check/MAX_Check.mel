@@ -1,0 +1,4 @@
+//Opens the window of MAX Check, without MAX Collections. For a shelf button or a hotkey:
+//    eval("source \"" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/Check/MAX_Check.mel\"");
+python("import sys, importlib; _p = r'" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/Check'; _p in sys.path or sys.path.insert(0, _p); "
+    + "import max_check as _maxm; _maxm = (getattr(importlib, 'reload', None) or reload)(_maxm); _maxm.open_check()");
