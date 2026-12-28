@@ -8,6 +8,10 @@ Bản đang chạy: `SYS_Version.mel` = `20240411`. Bản đầy đủ cũ của
 
 ### 2026-12-28
 
+#### UV Max Power: cửa sổ Guide
+- Nút ? vuông trước Map size mở cửa sổ hướng dẫn 6 trang theo thứ tự làm việc: 3 bước có hình động, rồi mô tả ngắn từng nút với đúng icon của nút. Bấm vào một dòng thì panel mở đúng tab và khung.
+- Hình vẽ bằng code, không thêm file ảnh hay video. Hàng Map size chia lại 28 / 36 / 36% cho vừa nút mới.
+
 #### Normal to Hard/Soft: tool mới, Model > Tools và shelf
 - Normal bị khóa (hay gặp sau khi import) thành cạnh hard / soft thường. Chọn mesh, group hay mặt; giữ history và skin, một Ctrl+Z.
 - Thay nút shelf LockNormal: script cũ không chạy trên Python 3 (Maya 2022+) và không nằm trong bộ tool.

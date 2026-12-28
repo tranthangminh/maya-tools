@@ -1,0 +1,40 @@
+//UV Max Power - Guide: the ? button left of Map size, and the way from the window back to the panel.
+//The window: Guide_Window.py, its words: Guide_Pages.py, its pictures: Guide_Pictures.py.
+//Part of the library (procedures, plus a run-alone line at the end), sourced by UVMaxPowerLib.mel.
+
+//The square button; it keeps its size when the panel gets wider
+global proc string UVMP_GuideButton()
+{
+    global float $gMAX_cGreen[];
+    string $guide = `iconTextButton -w 32 -h 32 -style "iconOnly" -i (UVMP_Dir() + "icons/guide.svg")
+        -bgc $gMAX_cGreen[0] $gMAX_cGreen[1] $gMAX_cGreen[2] -c "UVMP_Guide"
+        -ann "Guide: how to use UV Max Power step by step, and what each button does. Opens on the page of this tab" UVMP_GuideBT`;
+    return $guide;
+}
+
+global proc UVMP_Guide()
+{
+    string $r = UVMP_Python("guide_open('" + UVMP_TabNow() + "')");
+    if ($r == "") UVMP_Status("Error: the Guide failed, see Script Editor.");
+    else if ($r != "Guide: open.") warning ("UV Max Power: " + $r);
+}
+
+//From the window: open this tab of the panel, and the frame with that key ("" = as it is)
+global proc UVMP_GuideGo(string $tab, string $key)
+{
+    if (!`tabLayout -exists UVMP_Tabs`) UVMP_Open();
+    UVMP_ShowTab($tab);
+    string $frame = "UVMP_" + $key;
+    if ($key != "" && `frameLayout -exists $frame`)
+    {
+        optionVar -iv $frame 0;
+        frameLayout -e -cl 0 $frame;
+    }
+    evalDeferred -lowestPriority "UVMP_ShowNow";
+}
+
+//Run on its own (pasted in the Script Editor, or sourced alone): load the whole tool and open it.
+//Skipped while UVMaxPowerLib.mel loads the parts ($gUVMP_Loading = 1). The path is written
+//here, not through UVMP_Dir(): the library (and its helper) may not be loaded yet.
+global int $gUVMP_Loading;
+if (!$gUVMP_Loading) eval("source \"" + `internalVar -uad` + "scripts/MayaTools/MAX_Collections/UVMaxPower/UVMaxPowerLib.mel\"");

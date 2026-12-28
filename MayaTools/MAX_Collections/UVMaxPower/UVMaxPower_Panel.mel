@@ -44,13 +44,13 @@ global proc UVMP_Header(string $frame)
     if (size($gMAX_headerUV) >= 3) frameLayout -e -bgc $gMAX_headerUV[0] $gMAX_headerUV[1] $gMAX_headerUV[2] $frame;
 }
 
-//Collapsable frame with the tab's header colour; open / closed is remembered (optionVar UVMP_<key>)
+//Collapsable frame with the tab's header colour, its name and the optionVar for open / closed: UVMP_<key>
 global proc string UVMP_Frame(string $title, string $key)
 {
     string $var = "UVMP_" + $key;
     int $closed = UVMP_OptInt($key, 0);
     string $frame = `frameLayout -l $title -mw 4 -mh 4 -cll 1 -cl $closed
-        -cc ("optionVar -iv " + $var + " 1") -ec ("optionVar -iv " + $var + " 0; evalDeferred -lowestPriority \"UVMP_ShowNow\"")`;
+        -cc ("optionVar -iv " + $var + " 1") -ec ("optionVar -iv " + $var + " 0; evalDeferred -lowestPriority \"UVMP_ShowNow\"") $var`;
     UVMP_Header($frame);
     return $frame;
 }
@@ -364,8 +364,8 @@ global proc UVMP_MapSave()
     UVMP_TexelLater();
 }
 
-//The row under the selection options: three equal columns split by lines, each a title with its
-//setting right under it. One form of fixed height (titles 16 px, settings 24 px): no gap between.
+//The top row: the square Guide button (Guide/Guide_Button.mel), then three columns split by lines, each a title
+//with its setting right under it. Fixed height (titles 16 px, settings 24 px): no gap between.
 global proc UVMP_MapRow()
 {
     string $annMap = "Texture size, for every tab (Layout, Selection Info, Texel). Changing it sets Shell / Tile padding to 1/256 and 1/512 of it.";
@@ -373,6 +373,8 @@ global proc UVMP_MapRow()
     string $annMar = "Gap between the shells and the border of the 0-1 tile, pixels (Layout, Selection Info)";
     int $map = UVMP_SavedMapSize();
     int $p[] = UVMP_MapPadding($map);
+    string $row = `formLayout -h 42`;
+    string $guide = UVMP_GuideButton();
     string $form = `formLayout -h 42`;
         string $t[], $v[];
         $t[0] = `text -l "Map size" -al "left" -h 16 -fn "boldLabelFont" -ann $annMap`;
@@ -392,16 +394,18 @@ global proc UVMP_MapRow()
         string $line1 = `separator -hr 0 -style "in" -w 4`;
         string $line2 = `separator -hr 0 -style "in" -w 4`;
     setParent ..;
+    setParent ..;
+    formLayout -e -af $guide "left" 0 -af $guide "top" 5 -ac $form "left" 6 $guide -af $form "top" 0 -af $form "right" 0 $row;
+    int $at[] = {0, 28, 64, 100};       //the lines sit on 28 and 64: Map size needs the least room
     for ($i = 0; $i < 3; $i++)
     {
-        int $l = $i * 100 / 3;          //0, 33, 66: the lines sit on 33 and 66
-        int $r = ($i + 1) * 100 / 3;
-        if ($i == 2) $r = 100;
+        int $l = $at[$i];
+        int $r = $at[$i + 1];
         formLayout -e -af $t[$i] "top" 0 -ap $t[$i] "left" ($i ? 6 : 0) $l -ap $t[$i] "right" 2 $r
             -ac $v[$i] "top" 2 $t[$i] -ap $v[$i] "left" ($i ? 6 : 0) $l -ap $v[$i] "right" 2 $r $form;
     }
-    formLayout -e -af $line1 "top" 0 -af $line1 "bottom" 0 -ap $line1 "left" -2 33
-        -af $line2 "top" 0 -af $line2 "bottom" 0 -ap $line2 "left" -2 66 $form;
+    formLayout -e -af $line1 "top" 0 -af $line1 "bottom" 0 -ap $line1 "left" -2 28
+        -af $line2 "top" 0 -af $line2 "bottom" 0 -ap $line2 "left" -2 64 $form;
     optionMenu -e -v ($map + "") UVMP_MapOM;
 }
 

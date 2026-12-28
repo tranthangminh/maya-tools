@@ -185,6 +185,8 @@ Mục nào sai thì ghi lại 3 thứ: tên mục, dòng lỗi đỏ trong Scrip
 - [ ] Scene mới: New group / pin / lock tạo set dưới `UVMaxPower_Groups` / `UVMaxPower_Pins` / `UVMaxPower_Locks` (10/12). Scene cũ (set `MAX_UVGroups`): list trống, đã biết.
 - [ ] Dock, tắt Maya, mở lại: tự dựng lại, 1 panel. Bấm lại nút UV Max Power: panel dựng lại.
 - [ ] Dán riêng `UVMaxPowerLib.mel`, `GroupPin/GroupPin_Sets.mel` (tab MEL), `Unwrap/AutoUnwrap_Mirror.py`, `UVMaxPower_Core.py` (tab Python), Run: panel mở (10/12).
+- [ ] Guide (28/12, Maya 2019 + 2027): nút ? xanh, vuông, nằm trước Map size; kéo rộng panel thì nút giữ cỡ. Panel 300px: Map size, 2 ô padding vẫn đủ chữ.
+- [ ] Guide: bấm ? lần đầu ra trang Overview, đóng rồi bấm lại ra trang của tab đang mở. 6 trang đủ chữ, hình chạy, icon giống nút trên panel. Bấm một dòng: panel sang đúng tab, khung đóng thì mở ra. Back / Next, phím trái / phải, Esc.
 - [ ] Panel 300px: không thanh cuộn ngang ở mọi tab; chữ dài tự xuống dòng. Thông báo hiện ở dòng lệnh dưới đáy Maya, lỗi màu vàng.
 
 ### 3.2 Auto Unwrap

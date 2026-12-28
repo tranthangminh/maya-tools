@@ -57,7 +57,10 @@ _PARTS = ("UVMaxPower.UVMaxPower_Shells",
           "UVMaxPower.Unwrap.KeepStraight_Solver", "UVMaxPower.Unwrap.KeepStraight_Straighten",
           "UVMaxPower.Unwrap.Straighten_Smart",
           "UVMaxPower.Texel.Texel_Measure",
-          "UVMaxPower.Check.Check_Run")
+          "UVMaxPower.Check.Check_Run",
+          "UVMaxPower.Guide.Guide_Pages",
+          "UVMaxPower.Guide.Guide_Pictures",
+          "UVMaxPower.Guide.Guide_Window")
 # the MAX packer needs numpy (Maya 2022+); without it only those parts are missing
 _NUMPY_PARTS = ("UVMaxPower.Layout.Layout_MaxRaster", "UVMaxPower.Layout.Layout_MaxTighten",
                 "UVMaxPower.Layout.Layout_MaxSearch")
@@ -327,6 +330,10 @@ def move_snap_watch(*args, **kwargs):
 
 def texel_heat(*args, **kwargs):
     return _parts()["Texel_Measure"].texel_heat(*args, **kwargs)
+
+
+def guide_open(*args, **kwargs):
+    return _parts()["Guide_Window"].guide_open(*args, **kwargs)
 
 
 # ---------------------------------------------------------------- panel looks (Qt)

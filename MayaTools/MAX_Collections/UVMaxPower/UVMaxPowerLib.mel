@@ -3,7 +3,7 @@
 //sourced alone): a part file sources this one, this one opens the panel - see the end of the file.
 //The panel is NOT opened while the parts load, in batch mode, nor during the workspace restore at
 //Maya startup (the panel's uiScript sources this file to build the panel it is restoring).
-//Folders: one per tab (Unwrap, GroupPin, Layout, Texel), files named Header_Feature (.mel: UI and
+//Folders: one per tab (Unwrap, GroupPin, Layout, Texel) and Guide (the help window), files named Header_Feature (.mel: UI and
 //button commands, .py: the UV math); UVChecker (its own window, MAX Collections opens it too). Next
 //to this file: the launcher, the panel, and the shared Python modules (UVMaxPower_*.py). The Python side is the package UVMaxPower (MAX_Collections on sys.path),
 //called through UVMP_Python -> UVMaxPower_Core.py.
@@ -81,7 +81,7 @@ global proc UVMP_SourcePart(string $file)
 global proc UVMP_LoadParts()
 {
     //the panel next to this file, then each tab's folder (its MEL files; the Python ones are imported)
-    string $parts[] = {"UVMaxPower_Panel.mel",
+    string $parts[] = {"UVMaxPower_Panel.mel", "Guide/Guide_Button.mel",
                        "Unwrap/Unwrap_Tab.mel", "Unwrap/AutoUnwrap_Run.mel", "Unwrap/Unwrap_Buttons.mel",
                        "Unwrap/Straighten_Buttons.mel", "Unwrap/StackPack_Buttons.mel", "Unwrap/KeepStraight_Buttons.mel",
                        "GroupPin/GroupPin_Tab.mel", "GroupPin/GroupPin_Sets.mel", "GroupPin/GroupPin_SelectFollow.mel",
