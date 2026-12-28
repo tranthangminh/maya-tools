@@ -1,6 +1,6 @@
-# Packs the tools and drafts a GitHub Release named after the newest date in MayaTools/_Docs/CHANGELOG.md.
-# Does nothing when that date is already published. An unpublished draft of the same date is replaced.
-# Review the draft, then press Publish.
+# Every push: packs the tools into the "dev" pre-release, which the website offers as the dev build.
+# Then drafts a GitHub Release named after the newest date in MayaTools/_Docs/CHANGELOG.md, unless that date
+# is already published. An unpublished draft of the same date is replaced. Review the draft, then press Publish.
 name: Release
 
 on:
@@ -18,7 +18,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Pack and draft the release
+      - name: Pack, update the dev build and draft the release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -35,13 +35,18 @@ jobs:
 
           $releases = gh release list --limit 200 --json tagName,isDraft | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0) { throw 'Could not read the releases' }
-          $same = @($releases | Where-Object { $_.tagName -eq "v$version" })
-          if ($same | Where-Object { -not $_.isDraft }) { Write-Host "v$version is already published"; exit 0 }
-
           & './Pack Maya Tools zip.ps1'
           $file = 'Maya Tools.zip'
 
           $hash = (Get-FileHash $file -Algorithm SHA256).Hash
+          "Built from the latest push: $env:GITHUB_SHA. Not tested.`n`nSHA-256: ``$hash``" | Set-Content dev.md -Encoding utf8
+          if ($releases | Where-Object { $_.tagName -eq 'dev' }) { gh release delete dev --yes --cleanup-tag }
+          gh release create dev $file --prerelease --title 'Maya Tools dev build' --notes-file dev.md --target $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the dev build' }
+
+          $same = @($releases | Where-Object { $_.tagName -eq "v$version" })
+          if ($same | Where-Object { -not $_.isDraft }) { Write-Host "v$version is already published"; exit 0 }
+
           "$notes`n`n---`nMaya 2018, 2019 and 2027. Extract the zip, then drag `"Drag this into Maya to Install.mel`" into the Maya viewport.`n`nSHA-256: ``$hash``" | Set-Content notes.md -Encoding utf8
           if ($same) { gh release delete "v$version" --yes }
           gh release create "v$version" $file --draft --title "Maya Tools v$version" --notes-file notes.md --target $env:GITHUB_SHA

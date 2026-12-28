@@ -4,7 +4,7 @@ Bộ tool Maya: MAX Collections, UV Max Power và vài script sưu tầm. Chạy
 
 > Trong này có script của tác giả khác (Ari, Joe Wu, Kuan Yu, John Germann, Carlos Rico Adega). Danh sách và điều kiện: [THIRD-PARTY.md](MayaTools/_Docs/THIRD-PARTY.md).
 
-**[Tải bản mới nhất](https://github.com/tranthangminh/maya-tools/releases/latest)** · [Các phiên bản](https://github.com/tranthangminh/maya-tools/releases)
+**[Tải bản mới nhất](https://github.com/tranthangminh/maya-tools/releases/latest)** · [Bản dev](https://github.com/tranthangminh/maya-tools/releases/download/dev/Maya.Tools.zip) (vừa push, chưa kiểm tra) · [Các phiên bản](https://github.com/tranthangminh/maya-tools/releases)
 
 ## Cài đặt
 
@@ -22,4 +22,4 @@ Bộ tool Maya: MAX Collections, UV Max Power và vài script sưu tầm. Chạy
 
 ## Phát hành
 
-Push lên `main` thì GitHub tự đóng gói và tạo bản nháp Release cho ngày mới nhất trong CHANGELOG, ví dụ `v2026.12.25`. Muốn đóng gói trên máy thì chạy `Pack Maya Tools zip.bat`.
+Push lên `main` thì GitHub tự đóng gói, thay bản `dev`, và tạo bản nháp Release cho ngày mới nhất trong CHANGELOG, ví dụ `v2026.12.25`. Muốn đóng gói trên máy thì chạy `Pack Maya Tools zip.bat`.
